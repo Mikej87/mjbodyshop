@@ -18,7 +18,7 @@ let S; try{S=JSON.parse(localStorage.getItem(KEY))||seed()}catch(e){S=seed()}
 function migrate(){S.customers=S.customers||[];S.vehicles=S.vehicles||[];S.techs=S.techs||[];S.jobs=S.jobs||[];
 S.orders=S.orders||[];S.catalogueParts=S.catalogueParts||[];S.updates=S.updates||[];S.settings=Object.assign({partsEmail:"",autoOrder:false,popNotes:true},S.settings||{});
 S.currentUserId=S.currentUserId||"";S.vehicles.forEach(v=>{v.colourCode=v.colourCode||"";v.vin=v.vin||""});
-S.jobs.forEach(j=>{j.paint=Object.assign({colourCode:"",colourName:"",variant:"",sprayOut:"Not done yet",groundcoat:"",notes:"",codeSource:""},j.paint||{})});
+S.jobs.forEach(j=>{j.paint=Object.assign({colourCode:"",colourName:"",variant:"",sprayOut:"Not done yet",groundcoat:"",notes:"",codeSource:"",mixitFormula:"",mixitVariant:"",mixitCheckedDate:"",mixitCheckedBy:""},j.paint||{})});
 S.updates.forEach(u=>u.seenBy=u.seenBy||[])}
 migrate();
 let _bc=null;try{_bc=new BroadcastChannel("bodyShopApp")}catch(e){}
@@ -58,7 +58,45 @@ S.updates.forEach(u=>{if(!u.seenBy.includes(S.currentUserId))u.seenBy.push(S.cur
 saveAndSync();render();toast("All updates marked seen")}
 function unreadCount(){return S.currentUserId?S.updates.filter(u=>!u.seenBy.includes(S.currentUserId)).length:S.updates.length}
 function jobPaint(j){let v=veh(j.vehicleId);return{code:(j.paint&&j.paint.colourCode)||v.colourCode||"",
-name:(j.paint&&j.paint.colourName)||v.colour||"",variant:(j.paint&&j.paint.variant)||""}}
+name:(j.paint&&j.paint.colourName)||v.colour||"",variant:(j.paint&&j.paint.variant)||"",
+mixitFormula:(j.paint&&j.paint.mixitFormula)||"",mixitVariant:(j.paint&&j.paint.mixitVariant)||"",
+mixitCheckedDate:(j.paint&&j.paint.mixitCheckedDate)||"",mixitCheckedBy:(j.paint&&j.paint.mixitCheckedBy)||""}}
+/* ---- Sikkens MIXIT linking (link out only; MIXIT needs its own login/licence) ---- */
+function copyText(txt,label){function fallback(){try{let ta=document.createElement("textarea");ta.value=txt;
+ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.focus();ta.select();
+let ok=document.execCommand("copy");ta.remove();if(ok)return toast(label+" copied — paste it into MIXIT search")}catch(e){}
+window.prompt("Copy this and paste it into MIXIT search:",txt)}
+if(navigator.clipboard&&navigator.clipboard.writeText)
+navigator.clipboard.writeText(txt).then(()=>toast(label+" copied — paste it into MIXIT search")).catch(fallback);
+else fallback()}
+function mixitCopyString(v,code,name,variant){return [v.make,v.model,v.year,code,name,variant].filter(Boolean).join(" ").trim()}
+function copyMixitForPaint(){let j=S.jobs.find(x=>x.id==document.getElementById("paintJob").value);
+if(!j)return toast("Add a job first");let v=veh(j.vehicleId),p=jobPaint(j);
+let code=(pCode.value.trim()||p.code).toUpperCase();if(!code)return toast("Enter the colour code first, then copy it for MIXIT");
+copyText(mixitCopyString(v,code,pName.value.trim()||p.name,
+document.getElementById("mVariant").value.trim()||p.mixitVariant||p.variant),"Colour code")}
+function copyMixitForJobDialog(){let v=veh(jVehicle.value);
+let code=jColourCode.value.trim().toUpperCase();if(!code)return toast("Enter the colour code first, then copy it for MIXIT");
+copyText(mixitCopyString(v,code,jColourName.value.trim(),jMixitVariant.value.trim()||jVariant.value),"Colour code")}
+function copyMixitForJob(id){let j=S.jobs.find(x=>x.id==id);if(!j)return;let v=veh(j.vehicleId),p=jobPaint(j);
+if(!p.code)return toast("No colour code saved on this job yet");
+copyText(mixitCopyString(v,p.code,p.name,p.mixitVariant||p.variant),"Colour code")}
+function saveMixit(){let j=S.jobs.find(x=>x.id==document.getElementById("paintJob").value);
+if(!j)return toast("Add a job first");
+let formula=document.getElementById("mFormula").value.trim(),
+variant=document.getElementById("mVariant").value.trim(),
+date=document.getElementById("mCheckedDate").value,
+by=document.getElementById("mCheckedBy").value.trim()||meName();
+if(!formula&&!variant)return toast("Enter the MIXIT formula or variant first");
+j.paint=Object.assign({},j.paint,{colourCode:pCode.value.trim().toUpperCase()||j.paint.colourCode,
+colourName:pName.value.trim()||j.paint.colourName,mixitFormula:formula,mixitVariant:variant,
+mixitCheckedDate:date||dstr(0),mixitCheckedBy:by});
+let v=veh(j.vehicleId);if(j.paint.colourCode&&!v.colourCode)v.colourCode=j.paint.colourCode;
+notify("paint","🎨 MIXIT checked — "+v.reg,
+((j.paint.colourName||v.colour||"")+" • Code "+(j.paint.colourCode||"not recorded")+
+(formula?" • MIXIT formula: "+formula:"")+(variant?" • MIXIT variant: "+variant:"")+
+" • Checked "+(j.paint.mixitCheckedDate||"")+" by "+by+" • Confirm with spray-out before painting"),j.id);
+saveAndSync();render();loadPaintJob();toast("MIXIT details saved — staff notified")}
 function jobOrders(jobId){return S.orders.filter(o=>o.jobId==jobId&&o.status!="Cancelled")}
 function partsPill(j){let os=jobOrders(j.id);if(!os.length)return"";
 let lines=os.flatMap(o=>o.lines),got=lines.filter(l=>l.status=="Received"||l.status=="Fitted").length;
@@ -129,6 +167,8 @@ let p=j?jobPaint(j):{code:"",name:"",variant:""};
 jColourCode.value=p.code;jColourName.value=p.name;jVariant.value=p.variant||"";
 jSprayOut.value=j&&j.paint?j.paint.sprayOut||"Not done yet":"Not done yet";
 jGroundcoat.value=j&&j.paint?j.paint.groundcoat||"":"";jPaintNotes.value=j&&j.paint?j.paint.notes||"":"";
+jMixitFormula.value=p.mixitFormula||"";jMixitVariant.value=p.mixitVariant||"";
+jMixitCheckedDate.value=p.mixitCheckedDate||"";jMixitCheckedBy.value=p.mixitCheckedBy||"";
 delJob.classList.toggle("hidden",!j);jobDlg.showModal()}
 function saveJob(e){e.preventDefault();
 let old=jId.value?S.jobs.find(x=>x.id==jId.value):null;
@@ -136,7 +176,9 @@ let data={customerId:jCustomer.value,vehicleId:jVehicle.value,techId:jTech.value
 due:jDue.value,insurer:jInsurer.value.trim(),claim:jClaim.value.trim(),damage:jDamage.value.trim(),notes:jNotes.value.trim(),
 paint:{colourCode:jColourCode.value.trim().toUpperCase(),colourName:jColourName.value.trim(),variant:jVariant.value,
 sprayOut:jSprayOut.value,groundcoat:jGroundcoat.value.trim(),notes:jPaintNotes.value.trim(),
-codeSource:old&&old.paint?old.paint.codeSource||"":""}};
+codeSource:old&&old.paint?old.paint.codeSource||"":"",
+mixitFormula:jMixitFormula.value.trim(),mixitVariant:jMixitVariant.value.trim(),
+mixitCheckedDate:jMixitCheckedDate.value,mixitCheckedBy:jMixitCheckedBy.value.trim()}};
 let prevStage=old?old.stage:"",prevPaint=old?JSON.stringify(old.paint||{}):"";
 let job;if(old){Object.assign(old,data);job=old}else{job=Object.assign({id:uid()},data);S.jobs.push(job)}
 let v=veh(job.vehicleId);
@@ -144,10 +186,14 @@ if(data.paint.colourCode&&!v.colourCode)v.colourCode=data.paint.colourCode;
 if(!old)notify("job","New job booked in — "+v.reg,(v.make+" "+v.model+" • "+cust(job.customerId).name+" • "+job.stage+(data.damage?" • "+data.damage:"")),job.id);
 else if(prevStage&&prevStage!==data.stage)
 notify("job","Job moved — "+v.reg,prevStage+" → "+data.stage,job.id);
-if((data.paint.colourCode||data.paint.variant)&&(!old||prevPaint!==JSON.stringify(data.paint)))
+if((data.paint.colourCode||data.paint.variant||data.paint.mixitFormula||data.paint.mixitVariant)&&(!old||prevPaint!==JSON.stringify(data.paint)))
 notify("paint","Paint info — "+v.reg,((data.paint.colourName||v.colour||"")+" • Code "+(data.paint.colourCode||"not recorded")+
 " • Sikkens Autowave 2.0: "+(data.paint.variant||"variant not chosen yet")+" • Spray-out: "+data.paint.sprayOut+
-(data.paint.groundcoat?" • Groundcoat: "+data.paint.groundcoat:"")+(data.paint.notes?" • "+data.paint.notes:"")),job.id);
+(data.paint.groundcoat?" • Groundcoat: "+data.paint.groundcoat:"")+
+(data.paint.mixitFormula?" • MIXIT formula: "+data.paint.mixitFormula:"")+
+(data.paint.mixitVariant?" • MIXIT variant: "+data.paint.mixitVariant:"")+
+(data.paint.mixitCheckedBy?" • MIXIT checked by "+data.paint.mixitCheckedBy+(data.paint.mixitCheckedDate?" on "+data.paint.mixitCheckedDate:""):"")+
+(data.paint.notes?" • "+data.paint.notes:"")),job.id);
 jobDlg.close();saveAndSync();render();toast("Job saved");return false}
 function deleteJob(){if(!confirm("Delete this job?"))return;S.jobs=S.jobs.filter(x=>x.id!=jId.value);jobDlg.close();render();toast("Job deleted")}
 function exportData(){let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"}));
@@ -394,9 +440,14 @@ return '<div class="listitem"><span class="reg">'+esc(v.reg)+'</span> <b>'+esc(v
 "<br>Sikkens Autowave 2.0: "+(p.variant?"<b>"+esc(p.variant)+"</b>":"variant not chosen yet")+
 " • Spray-out: "+esc(j.paint.sprayOut||"Not done yet")+
 (j.paint.groundcoat?"<br>Groundcoat: "+esc(j.paint.groundcoat):"")+
+(p.mixitFormula||p.mixitVariant?"<br>MIXIT: <b>"+esc(p.mixitFormula||"formula not recorded")+"</b>"+
+(p.mixitVariant?" • Variant: <b>"+esc(p.mixitVariant)+"</b>":"")+
+(p.mixitCheckedBy?" • Checked by "+esc(p.mixitCheckedBy)+(p.mixitCheckedDate?" on "+esc(p.mixitCheckedDate):""):""):"")+
 (j.paint.notes?"<br>"+esc(j.paint.notes):"")+'</div>'+
 '<div class="toolbar" style="margin-top:8px"><button class="btn" onclick="pickPaintJob(\''+j.id+'\')">Check variant</button>'+
-'<button class="btn" onclick="openJob(\''+j.id+'\')">Open job</button></div></div>'}).join("")||
+'<button class="btn" onclick="openJob(\''+j.id+'\')">Open job</button>'+
+'<a class="btn primary btnlink" href="https://app.mixitcloud.com" target="_blank" rel="noopener">Open MIXIT ↗</a>'+
+'<button class="btn" onclick="copyMixitForJob(\''+j.id+'\')">📋 Copy code for MIXIT</button></div></div>'}).join("")||
 '<p class="small">No open jobs.</p>';
 let sel=document.getElementById("paintJob"),cur=sel.value;
 sel.innerHTML=open.map(j=>'<option value="'+j.id+'">'+esc(veh(j.vehicleId).reg+" — "+veh(j.vehicleId).make+" "+veh(j.vehicleId).model)+'</option>').join("")||'<option value="">No open jobs</option>';
@@ -405,6 +456,10 @@ function pickPaintJob(id){document.getElementById("paintJob").value=id;loadPaint
 document.getElementById("pCode").scrollIntoView({behavior:"smooth"})}
 function loadPaintJob(){let j=S.jobs.find(x=>x.id==document.getElementById("paintJob").value);if(!j)return;
 let p=jobPaint(j);pCode.value=p.code;pName.value=p.name;
+document.getElementById("mFormula").value=p.mixitFormula||"";
+document.getElementById("mVariant").value=p.mixitVariant||"";
+document.getElementById("mCheckedDate").value=p.mixitCheckedDate||dstr(0);
+document.getElementById("mCheckedBy").value=p.mixitCheckedBy||(me()?meName():"");
 if(j.paint.codeSource)pCodeSource.value=j.paint.codeSource;
 document.getElementById("variantResult").innerHTML=p.variant?
 '<p class="small">Currently saved: <b>'+esc(p.variant)+'</b> • Spray-out: '+esc(j.paint.sprayOut||"Not done yet")+'</p>':""}
@@ -426,7 +481,7 @@ let extra=bits.length>1?" You noted more than one difference ("+bits.join(", ")+
 ") — start with the variant above, spray out, then tint toward the other difference(s) if needed.":"";
 let tri=pFinish.value.includes("Tri-coat")||pFinish.value.includes("Special");
 if(tri)variant="Special / tri-coat — see notes";
-let steps=["Look up code <b>"+esc(code)+"</b> in Sikkens Autowave 2.0 and check the variant deck / colour tools for the "+esc(variant.toLowerCase())+".",
+let steps=["Look up code <b>"+esc(code)+"</b> in Sikkens MIXIT (Autowave 2.0) — use the Copy colour code for MIXIT button below — and check the variant deck / colour tools for the "+esc(variant.toLowerCase())+".",
 "Spray a test card with the recommended groundcoat shade from the formula, same gun set-up and number of coats as the job.",
 "Compare the card to the car in daylight and under booth light, face-on and at flop angle, next to an adjacent panel.",
 "If it is close but not invisible, plan to blend into the adjacent panel rather than edge-to-edge.",
@@ -611,4 +666,4 @@ if(S.settings.autoOrder){let parts=chosenParts();
 if(parts.length)createOrder(id,parts.map(x=>({part:x.part,qty:1,level:x.level,why:x.why})),
 "Auto-order on save ("+(window._pred?window._pred.areaName:"")+")")}
 saveAndSync();render();toast("Prediction saved to "+veh(j.vehicleId).reg)}
-render();checkNewPops();
+render();loadPaintJob();checkNewPops();

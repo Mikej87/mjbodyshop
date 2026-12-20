@@ -4,7 +4,7 @@
 <title>Body Shop App — Accident Repair Jobs</title>
 <link rel="stylesheet" href="style.css"></head>
 <body>
-<header><h1>🔧 Body Shop App</h1><p>Accident repair jobs • Parts catalogue & ordering • Sikkens Autowave paint • Staff pop-up notes</p>
+<header><h1>🔧 Body Shop App</h1><p>Accident repair jobs • Parts catalogue & ordering • Sikkens Autowave + MIXIT paint • Staff pop-up notes</p>
 <div class="who"><label for="currentUser" style="color:#fff;margin:0">👤 I am:</label>
 <select id="currentUser" onchange="setCurrentUser(this.value)"></select>
 <span id="whoHint" style="color:#cbd5e1;font-size:13px">Pick your name so updates show who has seen them.</span></div></header>
@@ -137,7 +137,25 @@
 <option value="face">Face looks lighter, flop darker</option><option value="flop">Face darker, flop lighter</option></select>
 <label>Finish</label><select id="pFinish"><option>Gloss</option><option>Matt / satin</option><option>Tri-coat / pearl</option><option>Special effect</option></select>
 <button class="btn primary" style="width:100%;margin-top:14px;padding:13px" onclick="recommendVariant()">Recommend best variant →</button>
-<div id="variantResult" style="margin-top:14px"></div></div>
+<div id="variantResult" style="margin-top:14px"></div>
+<h3 style="margin-top:20px">🔗 Sikkens MIXIT</h3>
+<p class="small">MIXIT is AkzoNobel’s cloud colour lookup (2 million+ formulas and variants, including Sikkens Autowave). It opens in its own app/site — <b>full MIXIT features need your AkzoNobel/Sikkens login/licence</b>. Copy the colour details below, paste them into MIXIT search, then record what MIXIT gives you back here so every employee can see it. Always confirm the formula/variant in MIXIT and with a spray-out card before painting.</p>
+<div class="toolbar">
+<a class="btn primary btnlink" href="https://app.mixitcloud.com" target="_blank" rel="noopener">Open MIXIT ↗</a>
+<button class="btn" type="button" onclick="copyMixitForPaint()">📋 Copy colour code for MIXIT</button>
+</div>
+<div class="catlinks">
+<a href="https://play.google.com/store/apps/details?id=com.akzonobel.mixit" target="_blank" rel="noopener">MIXIT app for Android<span>Google Play — AkzoNobel MIXIT</span></a>
+<a href="https://apps.apple.com/app/akzonobel-mixit/id1173916420" target="_blank" rel="noopener">MIXIT app for iPhone/iPad<span>App Store — AkzoNobel MIXIT</span></a>
+<a href="https://www.sikkensvr.com/en-gb/color" target="_blank" rel="noopener">Sikkens colour<span>Sikkens colour tools and information</span></a>
+</div>
+<h3 style="margin-top:16px">Record back from MIXIT</h3>
+<div class="row"><div><label>MIXIT formula name / code</label><input id="mFormula" placeholder="As shown in MIXIT"></div>
+<div><label>Variant chosen in MIXIT</label><input id="mVariant" placeholder="e.g. Standard / Lighter variant"></div></div>
+<div class="row"><div><label>Date checked in MIXIT</label><input id="mCheckedDate" type="date"></div>
+<div><label>Checked by</label><input id="mCheckedBy" placeholder="Painter’s name"></div></div>
+<button class="btn primary" type="button" style="margin-top:12px" onclick="saveMixit()">Save MIXIT details to job &amp; pop note to staff</button>
+</div>
 </div></section>
 
 <section id="tab-updates" class="hidden"><div class="card">
@@ -212,7 +230,17 @@
 <option>Spray-out done — needs tinting</option><option>Blend into adjacent panel planned</option></select></div></div>
 <div class="row"><div><label>Groundcoat / undercoat shade</label><input id="jGroundcoat" placeholder="As per Sikkens formula"></div>
 <div><label>Paint notes</label><input id="jPaintNotes" placeholder="e.g. blend N/S wing"></div></div>
-<p class="small">Tip: use the Paint tab’s best-variant checker, then confirm with a spray-out card. Saving a colour code or variant pops a note to all staff.</p>
+<div class="row"><div><label>MIXIT formula name / code</label><input id="jMixitFormula" placeholder="As shown in MIXIT"></div>
+<div><label>Variant chosen in MIXIT</label><input id="jMixitVariant" placeholder="e.g. Standard variant"></div></div>
+<div class="row"><div><label>Date checked in MIXIT</label><input id="jMixitCheckedDate" type="date"></div>
+<div><label>Checked by</label><input id="jMixitCheckedBy" placeholder="Painter’s name"></div></div>
+<div class="toolbar" style="margin-top:10px">
+<a class="btn primary btnlink" href="https://app.mixitcloud.com" target="_blank" rel="noopener">Open MIXIT ↗</a>
+<button class="btn" type="button" onclick="copyMixitForJobDialog()">📋 Copy colour code for MIXIT</button>
+<a class="btn btnlink" href="https://play.google.com/store/apps/details?id=com.akzonobel.mixit" target="_blank" rel="noopener">MIXIT Android app</a>
+<a class="btn btnlink" href="https://apps.apple.com/app/akzonobel-mixit/id1173916420" target="_blank" rel="noopener">MIXIT iOS app</a>
+</div>
+<p class="small">MIXIT needs your AkzoNobel/Sikkens login/licence. Copy the colour code, paste it into MIXIT search, record the formula/variant back here, then confirm with a spray-out card. Tip: use the Paint tab’s best-variant checker too. Saving paint/MIXIT details pops a note to all staff.</p>
 <label>Notes / saved damage prediction</label><textarea id="jNotes" rows="5"></textarea>
 <div class="toolbar" style="margin-top:16px">
 <button class="btn primary" type="submit">Save job</button>
