@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Body Shop App — Accident Repair Jobs</title>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header><h1>🔧 Body Shop App</h1><p>Accident repair jobs • Parts ordering • Sikkens Autowave paint • Staff pop-up notes</p>
+<div class="who"><label for="currentUser" style="color:#fff;margin:0">👤 I am:</label>
+<select id="currentUser" onchange="setCurrentUser(this.value)"></select>
+<span id="whoHint" style="color:#cbd5e1;font-size:13px">Pick your name so updates show who has seen them.</span></div></header>
+<nav>
+<button data-tab="board" class="on">Job board</button>
+<button data-tab="damage">Damage checker</button>
+<button data-tab="parts">🧰 Parts department <span class="badge hidden" id="partsBadge">0</span></button>
+<button data-tab="paint">🎨 Paint / colour codes</button>
+<button data-tab="updates">🔔 Updates <span class="badge hidden" id="updatesBadge">0</span></button>
+<button data-tab="people">Customers / vehicles / techs</button>
+<button data-tab="help">Help &amp; backup</button>
+</nav>
+<div id="popNotes" aria-live="polite"></div><main>
+<section id="tab-board">
+<div class="stats" id="stats"></div>
+<div class="toolbar">
+<input id="search" placeholder="Search reg, customer, vehicle, claim ref…" oninput="render()">
+<select id="stageFilter" onchange="render()"><option value="">All stages</option></select>
+<button class="btn primary" onclick="openJob()">＋ Add job</button>
+</div>
+<div class="board" id="board"></div>
+<p class="small">Tap a job card to edit it, move its stage, or delete it. Demo jobs are clearly marked DEMO — delete them or reset in Help &amp; backup when you start for real.</p>
+</section>
+<section id="tab-damage" class="hidden">
+<div class="grid">
+<div class="card"><h2>1. Where was it hit?</h2>
+<div id="areas" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>
+<label>2. Severity</label>
+<select id="severity">
+<option value="light">Light — cosmetic / scuffs, panels still aligned</option>
+<option value="moderate" selected>Moderate — panel / bumper / lamp damage</option>
+<option value="heavy">Heavy — pushed in, gaps out, parts displaced</option>
+<option value="severe">Severe — structural movement suspected</option></select>
+<h3 style="margin-top:18px">3. What can you see?</h3>
+<div id="signs"></div>
+<button class="btn primary" style="width:100%;margin-top:14px;padding:14px" onclick="predict()">Predict hidden parts →</button>
+<p class="small">A guide for stripping and ordering, based on typical damage patterns — not a guarantee. Always confirm on strip-down and follow manufacturer repair methods.</p>
+</div>
+<div class="card"><h2>Prediction</h2><div id="prediction"><p class="small">Pick an impact area, severity and visible signs, then tap Predict.</p></div></div>
+</div></section>
+
+<section id="tab-parts" class="hidden">
+<div class="stats" id="partsStats"></div>
+<div class="card" style="margin-bottom:14px"><h2>🧰 Parts department</h2>
+<p class="small">Parts from the Damage checker are sent here automatically when you tap <b>“Auto-order to Parts Dept”</b> (or automatically on save, if that setting is on in Help). Everyone using this app can see the queue. To send an order outside the app, use <b>Email parts dept</b>, <b>Copy</b> or <b>Print</b> on the order — this offline file cannot email by itself.</p>
+<div class="toolbar"><input id="partsSearch" placeholder="Search reg, part, customer…" oninput="renderParts()">
+<select id="partsFilter" onchange="renderParts()"><option value="">All order statuses</option>
+<option>New — to order</option><option>Ordered</option><option>Part received</option><option>All received</option><option>Cancelled</option></select>
+<button class="btn" onclick="exportOrdersCsv()">⬇ Export orders CSV</button></div>
+<div id="orders"></div></div>
+<div class="card"><h3>➕ Order parts manually</h3>
+<label>Job</label><select id="manualJob"></select>
+<label>Parts (one per line — add quantity like “Bumper clips x20”)</label>
+<textarea id="manualParts" rows="4" placeholder="Front bumper cover&#10;Bumper brackets &amp; clips x1 set"></textarea>
+<div class="row"><div><label>Supplier</label><input id="manualSupplier" placeholder="e.g. Dealer / factor name"></div>
+<div><label>Needed by</label><input id="manualEta" type="date"></div></div>
+<button class="btn primary" style="margin-top:12px" onclick="manualOrder()">Send to Parts Department →</button></div>
+</section>
+
+<section id="tab-paint" class="hidden"><div class="grid">
+<div class="card"><h2>🎨 Paint — Sikkens Autowave 2.0</h2>
+<p class="small">Colour code and chosen variant for every job, visible to all staff. The app suggests the best variant from what you see on the car — always confirm with the variant deck / colour tools and a spray-out card before painting the vehicle. It does not replace the Sikkens formula lookup.</p>
+<div id="paintList"></div></div>
+<div class="card"><h2>Best-variant checker</h2>
+<label>Job</label><select id="paintJob" onchange="loadPaintJob()"></select>
+<div class="row"><div><label>Colour code (from VIN plate / label)</label><input id="pCode" placeholder="e.g. code on door shut label" style="text-transform:uppercase"></div>
+<div><label>Colour name</label><input id="pName" placeholder="e.g. Frozen White"></div></div>
+<label>Where did you find the code?</label><select id="pCodeSource">
+<option>Door shut / B-pillar label</option><option>VIN plate</option><option>Boot / spare wheel well label</option>
+<option>Owner handbook / service book</option><option>Dealer / VIN lookup</option><option>Not found yet — needs checking</option></select>
+<h3>Compare the car to the standard variant</h3>
+<label>Lightness</label><select id="pLight"><option value="">Matches standard</option>
+<option value="lighter">Car looks lighter / faded</option><option value="darker">Car looks darker / deeper</option></select>
+<label>Colour cast</label><select id="pCast"><option value="">No obvious cast</option>
+<option value="redder">Car is redder</option><option value="yellower">Car is yellower / warmer</option>
+<option value="bluer">Car is bluer</option><option value="greener">Car is greener</option>
+<option value="cleaner">Car is cleaner / brighter</option><option value="dirtier">Car is dirtier / greyer</option></select>
+<label>Metallic / pearl effect</label><select id="pFlake"><option value="">Solid colour or matches</option>
+<option value="coarser">Flake looks coarser / more sparkly</option><option value="finer">Flake looks finer / smoother</option>
+<option value="face">Face looks lighter, flop darker</option><option value="flop">Face darker, flop lighter</option></select>
+<label>Finish</label><select id="pFinish"><option>Gloss</option><option>Matt / satin</option><option>Tri-coat / pearl</option><option>Special effect</option></select>
+<button class="btn primary" style="width:100%;margin-top:14px;padding:13px" onclick="recommendVariant()">Recommend best variant →</button>
+<div id="variantResult" style="margin-top:14px"></div></div>
+</div></section>
+
+<section id="tab-updates" class="hidden"><div class="card">
+<h2>🔔 Staff updates &amp; pop-up notes</h2>
+<p class="small">New parts orders, paint codes, variant choices and job changes appear here and pop up on screen. Each employee picks their name at the top, then taps <b>Seen</b> — so you can tell who has read what. Open tabs of this app on the same device update live.</p>
+<div class="toolbar"><button class="btn primary" onclick="markAllSeen()">✓ Mark all as seen by me</button>
+<select id="updatesFilter" onchange="renderUpdates()"><option value="">All updates</option><option value="unread">Unread by me</option>
+<option value="parts">Parts</option><option value="paint">Paint</option><option value="job">Jobs</option></select></div>
+<div id="updatesList"></div></div></section>
+
+<section id="tab-people" class="hidden"><div class="grid">
+<div class="card"><h2>Customers</h2><div id="customers"></div>
+<label>Name</label><input id="cName"><label>Phone</label><input id="cPhone"><label>Email</label><input id="cEmail">
+<button class="btn primary" style="margin-top:12px" onclick="addCustomer()">Add customer</button></div>
+<div class="card"><h2>Vehicles</h2><div id="vehicles"></div>
+<label>Registration</label><input id="vReg" style="text-transform:uppercase">
+<div class="row"><div><label>Make</label><input id="vMake"></div><div><label>Model</label><input id="vModel"></div></div>
+<div class="row"><div><label>Colour name</label><input id="vColour" placeholder="e.g. Frozen White"></div><div><label>Year</label><input id="vYear" type="number"></div></div>
+<div class="row"><div><label>🎨 Colour code</label><input id="vColourCode" placeholder="From VIN / door label" style="text-transform:uppercase"></div>
+<div><label>VIN (optional)</label><input id="vVin" style="text-transform:uppercase"></div></div>
+<label>Customer</label><select id="vCustomer"></select>
+<button class="btn primary" style="margin-top:12px" onclick="addVehicle()">Add vehicle</button></div>
+<div class="card"><h2>Technicians</h2><div id="techs"></div>
+<label>Name</label><input id="tName"><label>Role (panel / paint / MET / estimator)</label><input id="tRole">
+<button class="btn primary" style="margin-top:12px" onclick="addTech()">Add technician</button></div>
+</div></section>
+
+<section id="tab-help" class="hidden"><div class="card">
+<h2>Help &amp; backup</h2>
+<p><b>Using this file:</b> save it on your phone or computer and open it in any browser. No internet needed. Jobs you add are saved automatically in that browser (local storage) — so use the same browser/device, and back up regularly.</p>
+<p><b>Move to another device:</b> Export backup here, send the file to yourself, then Import it on the other device.</p>
+<div class="toolbar">
+<button class="btn primary" onclick="exportData()">⬇ Export backup</button>
+<label class="btn" style="margin:0">⬆ Import backup<input type="file" accept=".json" class="hidden" onchange="importData(event)"></label>
+<button class="btn" onclick="resetDemo()">Reset to demo jobs</button>
+<button class="btn warn" onclick="clearAll()">Delete all data</button></div>
+<p class="small">Clearing browser history/site data can wipe local storage — the export backup is your safety net.</p>
+<h3>⚙️ Parts, paint &amp; pop-up settings</h3>
+<label>Parts department email (for “Email parts dept” buttons)</label>
+<input id="setPartsEmail" type="email" placeholder="parts@yourbodyshop.example" onchange="saveSettings()">
+<label style="font-weight:500"><input type="checkbox" id="setAutoOrder" style="width:auto" onchange="saveSettings()">
+ Automatically send likely + possible parts to the Parts Department when a damage prediction is saved to a job</label>
+<label style="font-weight:500"><input type="checkbox" id="setPopNotes" style="width:auto" onchange="saveSettings()">
+ Show pop-up notes on screen for new information</label>
+<p class="small"><b>Important:</b> this is a single offline file. Staff using the same device/browser (or tabs on it) see the same information live. Staff on different phones/computers will <b>not</b> sync automatically — use Export/Import backup to move data, or ask for a shared online version when you are ready. “Email parts dept” opens your email app with the order filled in; you still press Send.</p>
+</div></section>
+</main>
+<dialog id="jobDlg"><form method="dialog" onsubmit="return saveJob(event)">
+<h2 id="jobTitle">Add job</h2><input type="hidden" id="jId">
+<label>Customer</label><select id="jCustomer" required></select>
+<label>Vehicle</label><select id="jVehicle" required></select>
+<p class="small">New customer or vehicle? Add them first in “Customers / vehicles / techs”, then come back.</p>
+<div class="row"><div><label>Technician</label><select id="jTech"></select></div>
+<div><label>Stage</label><select id="jStage"></select></div></div>
+<div class="row"><div><label>Priority</label><select id="jPriority">
+<option>Low</option><option selected>Normal</option><option>High</option><option>Urgent</option></select></div>
+<div><label>Due date</label><input id="jDue" type="date"></div></div>
+<div class="row"><div><label>Insurer</label><input id="jInsurer"></div>
+<div><label>Claim reference</label><input id="jClaim"></div></div>
+<label>Damage description</label><textarea id="jDamage" rows="3"></textarea>
+<h3>🎨 Paint — Sikkens Autowave 2.0</h3>
+<div class="row"><div><label>Colour code</label><input id="jColourCode" placeholder="From VIN / door label" style="text-transform:uppercase"></div>
+<div><label>Colour name</label><input id="jColourName"></div></div>
+<div class="row"><div><label>Best variant to use</label><select id="jVariant">
+<option value="">Not chosen yet</option><option>Standard variant</option><option>Lighter variant</option>
+<option>Darker variant</option><option>Redder variant</option><option>Yellower variant</option>
+<option>Bluer variant</option><option>Greener variant</option><option>Cleaner / brighter variant</option>
+<option>Dirtier / greyer variant</option><option>Coarser flake variant</option><option>Finer flake variant</option>
+<option>Special / tri-coat — see notes</option></select></div>
+<div><label>Spray-out card</label><select id="jSprayOut">
+<option>Not done yet</option><option>Spray-out done — match confirmed</option>
+<option>Spray-out done — needs tinting</option><option>Blend into adjacent panel planned</option></select></div></div>
+<div class="row"><div><label>Groundcoat / undercoat shade</label><input id="jGroundcoat" placeholder="As per Sikkens formula"></div>
+<div><label>Paint notes</label><input id="jPaintNotes" placeholder="e.g. blend N/S wing"></div></div>
+<p class="small">Tip: use the Paint tab’s best-variant checker, then confirm with a spray-out card. Saving a colour code or variant pops a note to all staff.</p>
+<label>Notes / saved damage prediction</label><textarea id="jNotes" rows="5"></textarea>
+<div class="toolbar" style="margin-top:16px">
+<button class="btn primary" type="submit">Save job</button>
+<button class="btn" type="button" onclick="jobDlg.close()">Cancel</button>
+<button class="btn warn hidden" type="button" id="delJob" onclick="deleteJob()">Delete job</button>
+</div></form></dialog>
+<div id="toast" style="position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:12px 18px;border-radius:12px;display:none;z-index:99"></div>
+<script src="script.js"></script>
+</body>
+</html>
+

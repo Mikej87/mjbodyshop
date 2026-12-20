@@ -1,0 +1,33 @@
+# Body Shop App
+
+A job-organising app for accident repair workshops, built from paint-shop floor experience.
+
+**The idea, in Michael's words: eliminate the problems caused by human communication.**
+
+Most bodyshop problems aren't the repair itself — they're someone not being told the parts are in, the colour code not reaching paint, or a job moving stage and nobody knowing. This app puts the same information in front of every employee, at the same time, and shows who has actually read it.
+
+## What it does
+
+- **Job board** — jobs by repair stage (booked in, awaiting approval, awaiting parts, in repair, paint, quality check, ready to collect), with due dates, priorities, customers, vehicles and technicians.
+- **Damage checker** — tap where the car was hit, set the severity and tick the visible damage. It predicts likely hidden broken parts, ranked *likely / possible / check on strip*, with reasons, safety warnings and next steps such as ADAS recalibration and wheel alignment.
+- **Automatic parts ordering** — predicted parts can be sent straight to a Parts Department queue (to order → ordered → received → fitted), with quantities, part numbers, supplier and ETA. Orders can be emailed, copied, printed or exported as CSV.
+- **Colour code + Sikkens Autowave 2.0 variant checker** — the vehicle colour code sits on every job and in a Paint tab for all staff. Enter how the car compares with the standard variant (lighter/darker, redder/yellower/bluer/greener, flake, tri-coat) and it recommends which variant to start with, with groundcoat, spray-out card and blending steps. It is a starting point from your observations, not the Sikkens formula — always confirm with the variant deck and a spray-out card before painting.
+- **Pop-up notes for every employee** — each person picks their name; new parts orders, paint codes/variants, job moves and parts arriving pop up and land in an Updates list where each person taps *Seen*, so you can see exactly who has read what.
+
+## How to run it
+
+Open the folder in VS Code, then open `index.html` in any browser (or use the Live Server extension). No internet or installation needed — `index.html` loads `style.css` and `script.js` from the same folder, so keep the three files together. Entries save in that browser's local storage on that device; use the export backup in **Help & backup** to move data between devices.
+
+## Files
+
+- `index.html` — page structure
+- `style.css` — all styling
+- `script.js` — all app logic (job board, damage checker, parts ordering, paint variant checker, pop-up notes)
+
+## Honest status
+
+Working prototype, built and tested offline. As a local front-end it can't sync between different phones/computers by itself — a shared online version (Django back end) is the next step for a whole workshop using it together.
+
+## Built by
+
+Michael Jacobs — paint technician/supervisor studying full-stack software development (Python, Django, JavaScript).
