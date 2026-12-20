@@ -11,12 +11,12 @@ jobs:[
 {id:uid(),customerId:c2,vehicleId:v2,techId:t1,stage:"Awaiting parts",priority:"High",due:dstr(1),insurer:"",claim:"DEMO-XY34ZAB",damage:"Fictional demo: rear quarter damage, awaiting panel.",notes:""},
 {id:uid(),customerId:c3,vehicleId:v3,techId:t2,stage:"Paint",priority:"Normal",due:dstr(0),insurer:"",claim:"DEMO-CD56EFG",damage:"Fictional demo: door repair in paint.",notes:""},
 {id:uid(),customerId:c4,vehicleId:v4,techId:t2,stage:"Ready to collect",priority:"Low",due:dstr(-1),insurer:"",claim:"DEMO-GH78JKL",damage:"Fictional demo: bumper repair complete.",notes:""}],
-orders:[],updates:[{id:uid(),ts:Date.now(),type:"job",title:"Welcome to the updated Body Shop App (DEMO)",
+orders:[],catalogueParts:[],updates:[{id:uid(),ts:Date.now(),type:"job",title:"Welcome to the updated Body Shop App (DEMO)",
 body:"Parts orders, colour codes and Sikkens Autowave variants now pop up here for every employee. Pick your name at the top and tap Seen.",by:"",seenBy:[]}],
 settings:{partsEmail:"",autoOrder:false,popNotes:true},currentUserId:""}}
 let S; try{S=JSON.parse(localStorage.getItem(KEY))||seed()}catch(e){S=seed()}
 function migrate(){S.customers=S.customers||[];S.vehicles=S.vehicles||[];S.techs=S.techs||[];S.jobs=S.jobs||[];
-S.orders=S.orders||[];S.updates=S.updates||[];S.settings=Object.assign({partsEmail:"",autoOrder:false,popNotes:true},S.settings||{});
+S.orders=S.orders||[];S.catalogueParts=S.catalogueParts||[];S.updates=S.updates||[];S.settings=Object.assign({partsEmail:"",autoOrder:false,popNotes:true},S.settings||{});
 S.currentUserId=S.currentUserId||"";S.vehicles.forEach(v=>{v.colourCode=v.colourCode||"";v.vin=v.vin||""});
 S.jobs.forEach(j=>{j.paint=Object.assign({colourCode:"",colourName:"",variant:"",sprayOut:"Not done yet",groundcoat:"",notes:"",codeSource:""},j.paint||{})});
 S.updates.forEach(u=>u.seenBy=u.seenBy||[])}
@@ -67,9 +67,9 @@ if(os.some(o=>o.status=="New — to order"))return' <span class="pill parts">�
 return' <span class="pill parts">🧰 Parts '+got+"/"+lines.length+' received</span>'}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
 document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));b.classList.add("on");
-["board","damage","parts","paint","updates","people","help"].forEach(t=>document.getElementById("tab-"+t).classList.toggle("hidden",t!=b.dataset.tab));render()});
+["board","damage","catalogue","parts","paint","updates","people","help"].forEach(t=>document.getElementById("tab-"+t).classList.toggle("hidden",t!=b.dataset.tab));render()});
 function showTab(t){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x.dataset.tab==t));
-["board","damage","parts","paint","updates","people","help"].forEach(x=>document.getElementById("tab-"+x).classList.toggle("hidden",x!=t));render()}
+["board","damage","catalogue","parts","paint","updates","people","help"].forEach(x=>document.getElementById("tab-"+x).classList.toggle("hidden",x!=t));render()}
 function dueInfo(j){if(!j.due||j.stage=="Collected")return"";let t=dstr(0);
 if(j.due<t)return' <span class="pill over">OVERDUE '+esc(j.due)+'</span>';
 if(j.due==t)return' <span class="pill today">Due today</span>';return' <span class="pill">Due '+esc(j.due)+'</span>'}
@@ -97,7 +97,7 @@ return '<div class="job '+cls+'" onclick="openJob(\''+j.id+'\')"><span class="re
 (j.damage?"<br>"+esc(j.damage):"")+'<br>'+dueInfo(j)+(j.claim?' <span class="pill">'+esc(j.claim)+'</span>':"")+
 (p.code?'<br><span class="pill paint">🎨 Code '+esc(p.code)+(p.variant?" • "+esc(p.variant):" • variant not chosen")+'</span>':'<br><span class="pill paint">🎨 Colour code needed</span>')+
 partsPill(j)+'</div></div>'}).join("")||'<p class="small">No jobs</p>')+'</div>'}).join("");
-renderPeople();renderParts();renderPaint();renderUpdates();renderChrome()}
+renderPeople();renderCatalogue();renderParts();renderPaint();renderUpdates();renderChrome()}
 function opts(list,label,sel){return list.map(x=>'<option value="'+x.id+'"'+(x.id==sel?" selected":"")+'>'+esc(label(x))+'</option>').join("")}
 function renderPeople(){
 document.getElementById("customers").innerHTML=S.customers.map(c=>'<div class="listitem"><b>'+esc(c.name)+'</b><div class="meta">'+esc([c.phone,c.email].filter(Boolean).join(" • "))+'</div></div>').join("")||'<p class="small">None yet</p>';
@@ -156,7 +156,7 @@ function importData(e){let f=e.target.files[0];if(!f)return;f.text().then(t=>{le
 if(!d.jobs||!d.customers)throw 0;S=d;migrate();saveAndSync();render();toast("Backup imported")}).catch(()=>toast("That file is not a valid backup"))}
 function resetDemo(){if(confirm("Replace current data with demo jobs?")){S=seed();migrate();saveAndSync();render();toast("Demo jobs restored")}}
 function clearAll(){if(confirm("Delete ALL customers, vehicles, employees, jobs, parts orders and updates?")){
-S={customers:[],vehicles:[],techs:[],jobs:[],orders:[],updates:[],settings:{partsEmail:"",autoOrder:false,popNotes:true},currentUserId:""};
+S={customers:[],vehicles:[],techs:[],jobs:[],orders:[],catalogueParts:[],updates:[],settings:{partsEmail:"",autoOrder:false,popNotes:true},currentUserId:""};
 saveAndSync();render();toast("All data deleted")}}
 function saveSettings(){S.settings.partsEmail=setPartsEmail.value.trim();
 S.settings.autoOrder=setAutoOrder.checked;S.settings.popNotes=setPopNotes.checked;
@@ -180,9 +180,11 @@ function refreshOrder(o){o.status=orderStatus(o);return o.status}
 function createOrder(jobId,lines,source){let job=S.jobs.find(x=>x.id==jobId);if(!job||!lines.length)return null;
 let clean=lines.map(l=>typeof l=="string"?{part:l,qty:1,level:"",why:""}:l)
 .filter(l=>l.part&&l.part.trim()).map(l=>({id:uid(),part:l.part.trim(),qty:l.qty||1,level:l.level||"",
-why:l.why||"",partNo:l.partNo||"",status:"To order"}));
+why:l.why||"",partNo:l.partNo||"",price:l.price||"",supplier:l.supplier||"",diagramRef:l.diagramRef||"",
+diagramUrl:l.diagramUrl||"",area:l.area||"",vehicleDesc:l.vehicleDesc||"",notes:l.notes||"",
+diagramImage:l.diagramImage||"",catalogueId:l.catalogueId||"",status:"To order"}));
 if(!clean.length)return null;
-let o={id:uid(),jobId,ts:Date.now(),source:source||"Manual",supplier:"",eta:job.due||"",status:"New — to order",
+let o={id:uid(),jobId,ts:Date.now(),source:source||"Manual",supplier:(clean.find(l=>l.supplier)||{}).supplier||"",eta:job.due||"",status:"New — to order",
 requestedBy:meName(),lines:clean};
 S.orders.unshift(o);let v=veh(job.vehicleId);
 notify("parts","🧰 Parts order sent to Parts Dept — "+v.reg,
@@ -214,6 +216,11 @@ return '<div class="order '+cls+'"><span class="reg">'+esc(v.reg)+'</span> <b>'+
 o.lines.map(l=>'<div class="line"><div><b>'+esc(l.part)+'</b>'+
 (l.level?' <span class="pill">'+esc(l.level)+'</span>':"")+
 (l.why?'<div class="meta">'+esc(l.why)+'</div>':"")+
+(l.partNo?'<div class="meta">Part no: <span class="partno">'+esc(l.partNo)+'</span>'+(l.price?' • £'+esc(l.price)+' each':"")+'</div>':(l.price?'<div class="meta">£'+esc(l.price)+' each</div>':""))+
+(l.area||l.diagramRef?'<div class="meta">'+esc([l.area,l.diagramRef?"Diagram "+l.diagramRef:""].filter(Boolean).join(" • "))+'</div>':"")+
+(l.notes?'<div class="meta">'+esc(l.notes)+'</div>':"")+
+(l.diagramUrl?'<div class="meta"><a href="'+esc(l.diagramUrl)+'" target="_blank" rel="noopener">Open diagram link</a></div>':"")+
+(l.diagramImage?'<img class="diagthumb" alt="Diagram screenshot for '+esc(l.part)+'" src="'+l.diagramImage+'">':"")+
 '<input placeholder="Part number (optional)" value="'+esc(l.partNo||"")+'" onchange="setPartNo(\''+o.id+'\',\''+l.id+'\',this.value)" style="margin-top:5px"></div>'+
 '<input type="number" min="1" value="'+esc(l.qty)+'" onchange="setQty(\''+o.id+'\',\''+l.id+'\',this.value)" aria-label="Quantity">'+
 '<select onchange="setLineStatus(\''+o.id+'\',\''+l.id+'\',this.value)">'+
@@ -264,7 +271,10 @@ return "PARTS ORDER — "+v.reg+"\nVehicle: "+(v.make||"")+" "+(v.model||"")+
 "\nCustomer: "+(j?cust(j.customerId).name:"")+"\nClaim ref: "+(j?j.claim||"—":"—")+
 "\nStage: "+(j?j.stage:"")+"\nNeeded by: "+(o.eta||"—")+"\nRequested by: "+(o.requestedBy||"—")+
 "\nSource: "+o.source+"\n\nParts:\n"+o.lines.map(l=>"• "+l.part+" x"+l.qty+
-(l.partNo?"  [Part no: "+l.partNo+"]":"")+(l.level?"  ("+l.level+")":"")+"  — "+l.status).join("\n")}
+(l.partNo?"  [Part no: "+l.partNo+"]":"")+(l.price?"  [£"+l.price+" each]":"")+
+(l.diagramRef?"  [Diagram "+l.diagramRef+"]":"")+(l.area?"  ["+l.area+"]":"")+
+(l.notes?"  ["+l.notes+"]":"")+(l.level?"  ("+l.level+")":"")+"  — "+l.status).join("\n")+
+(o.lines.some(l=>l.diagramUrl)?"\n\nDiagram links:\n"+o.lines.filter(l=>l.diagramUrl).map(l=>"• "+l.part+": "+l.diagramUrl).join("\n"):"")}
 function emailOrder(oid){let o=S.orders.find(x=>x.id==oid);if(!o)return;
 let j=S.jobs.find(x=>x.id==o.jobId),v=j?veh(j.vehicleId):{reg:""};
 let to=S.settings.partsEmail||"";
@@ -278,12 +288,102 @@ function printOrder(oid){let o=S.orders.find(x=>x.id==oid);if(!o)return;
 let w=window.open("","_blank");if(!w)return toast("Pop-ups blocked — use Copy instead");
 w.document.write("<title>Parts order</title><pre style='font:16px system-ui;white-space:pre-wrap'>"+esc(orderText(o))+"</pre>");
 w.document.close();w.focus();w.print()}
-function exportOrdersCsv(){let rows=[["Reg","Customer","Stage","Order status","Part","Qty","Part number","Line status","Supplier","Needed by","Requested by","Source"]];
+function exportOrdersCsv(){let rows=[["Reg","Customer","Stage","Order status","Part","Qty","Part number","Price each","Area","Diagram ref","Notes","Line status","Supplier","Needed by","Requested by","Source"]];
 S.orders.forEach(o=>{let j=S.jobs.find(x=>x.id==o.jobId),v=j?veh(j.vehicleId):{reg:""};
-o.lines.forEach(l=>rows.push([v.reg,j?cust(j.customerId).name:"",j?j.stage:"",o.status,l.part,l.qty,l.partNo||"",l.status,o.supplier||"",o.eta||"",o.requestedBy||"",o.source]))});
+o.lines.forEach(l=>rows.push([v.reg,j?cust(j.customerId).name:"",j?j.stage:"",o.status,l.part,l.qty,l.partNo||"",l.price||"",l.area||"",l.diagramRef||"",l.notes||"",l.status,l.supplier||o.supplier||"",o.eta||"",o.requestedBy||"",o.source]))});
 let csv=rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(",")).join("\n");
 let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
 a.download="parts-orders.csv";a.click();toast("Parts orders CSV downloaded")}
+
+/* ---- Parts catalogue lookup ---- */
+let _catImageData="";
+function catVehicleDesc(){return [catYear.value.trim(),catMake.value.trim(),catModel.value.trim(),catTrim.value.trim()].filter(Boolean).join(" ")}
+function catalogueLinks(){
+let make=catMake.value.trim(),model=catModel.value.trim(),year=catYear.value.trim(),trim=catTrim.value.trim(),
+area=catArea.value,side=catSide.value,vin=catVin.value.trim().toUpperCase(),reg=catReg.value.trim().toUpperCase();
+let car=[year,make,model,trim].filter(Boolean).join(" ")||"car";
+let q=encodeURIComponent(car+" "+area+(side?" "+side:"")+" parts diagram exploded view part number");
+let qVin=encodeURIComponent((vin||car)+" "+area+" OEM part number diagram");
+let links=[
+{name:"🔎 Search diagrams for this car & area",url:"https://www.google.com/search?q="+q,note:car+" — "+area+(side?", "+side:"")},
+{name:"🔎 Search by VIN / exact part number",url:"https://www.google.com/search?q="+qVin,note:vin?"VIN "+vin:"Add the VIN above for a sharper search"},
+{name:"📐 7zap — exploded diagrams, many makes",url:"https://7zap.com/en/",note:"Pick make/model or search VIN on the site"},
+{name:"📐 Partsouq — OEM catalogues by VIN",url:"https://partsouq.com/",note:"Strong for Toyota, Nissan, Mitsubishi, Hyundai/Kia and more"},
+{name:"📐 Catcar — OEM diagrams, many makes",url:"https://www.catcar.info/en/",note:"Pick the make, then model/year"}];
+let m=make.toLowerCase();
+if(/bmw|mini/.test(m))links.push({name:"📐 RealOEM — BMW / Mini diagrams",url:"https://www.realoem.com/bmw/enUS/select",note:"Enter the last 7 of the VIN on the site"});
+if(/volkswagen|audi|seat|skoda|škoda|cupra|porsche/.test(m))links.push({name:"📐 Search ETKA diagrams — VW Group",url:"https://www.google.com/search?q="+encodeURIComponent(car+" ETKA "+area+" diagram part number"),note:"VW, Audi, Seat, Škoda, Cupra — ETKA-style exploded diagrams"});
+links.push({name:"🏭 PartsLink24 — manufacturer catalogues (trade login)",url:"https://www.partslink24.com/",note:"Official OEM catalogues for many European makes; needs a trade account"});
+links.push({name:"🛒 Autodoc — aftermarket parts & OE numbers",url:"https://www.autodoc.co.uk/",note:"Useful cross-check for OE part numbers; confirm fitment by reg/VIN"});
+if(reg)links.push({name:"🚗 Check vehicle details by reg (GOV.UK MOT history)",url:"https://www.check-mot.service.gov.uk/",note:"Confirm make/model/year for "+reg+" before ordering"});
+return links}
+function renderCatalogueLinks(){let box=document.getElementById("catLinks");if(!box)return;
+box.innerHTML='<div class="catlinks">'+catalogueLinks().map(l=>
+'<a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.name)+'<span>'+esc(l.note)+'</span></a>').join("")+"</div>"}
+function renderCatalogue(){let sel=document.getElementById("catJob");if(!sel)return;
+let cur=sel.value,open=S.jobs.filter(j=>j.stage!="Collected");
+sel.innerHTML='<option value="">— no job / look up only —</option>'+open.map(j=>{let v=veh(j.vehicleId);
+return '<option value="'+j.id+'">'+esc(v.reg+" — "+v.make+" "+v.model+" ("+j.stage+")")+'</option>'}).join("");
+if(cur&&open.some(j=>j.id==cur))sel.value=cur;
+renderCatalogueLinks();
+let box=document.getElementById("catSaved");
+box.innerHTML=(S.catalogueParts||[]).map(p=>{let j=S.jobs.find(x=>x.id==p.jobId),v=j?veh(j.vehicleId):null;
+return '<div class="listitem"><b>'+esc(p.part)+'</b> x'+esc(p.qty)+
+(p.partNo?' <span class="partno">'+esc(p.partNo)+'</span>':"")+
+'<div class="meta">'+esc([p.vehicleDesc,p.reg,v?"Job: "+v.reg:"",p.area,p.diagramRef?"Diagram "+p.diagramRef:"",
+p.price?"£"+p.price+" each":"",p.supplier,p.sentToParts?"Sent to Parts Dept":"Catalogue list only"].filter(Boolean).join(" • "))+
+(p.notes?"<br>"+esc(p.notes):"")+
+(p.diagramUrl?'<br><a href="'+esc(p.diagramUrl)+'" target="_blank" rel="noopener">Open diagram link</a>':"")+
+'</div>'+(p.diagramImage?'<img class="diagthumb" alt="Diagram screenshot for '+esc(p.part)+'" src="'+p.diagramImage+'">':"")+
+'<div class="toolbar" style="margin-top:8px">'+
+(p.jobId&&!p.sentToParts?'<button class="btn primary" onclick="sendCataloguePart(\''+p.id+'\')">Send to Parts Department</button>':"")+
+'<button class="btn warn" onclick="deleteCataloguePart(\''+p.id+'\')">Delete</button></div></div>'}).join("")||
+'<p class="small">No catalogue parts saved yet. Look the car up above, open a diagram, then save the exact part.</p>'}
+function loadCatalogueJob(){let j=S.jobs.find(x=>x.id==document.getElementById("catJob").value);if(!j){renderCatalogueLinks();return}
+let v=veh(j.vehicleId);
+catReg.value=v.reg||"";catVin.value=v.vin||"";catMake.value=v.make||"";catModel.value=v.model||"";
+catYear.value=v.year||"";catTrim.value=v.trim||"";
+renderCatalogueLinks();toast("Vehicle loaded from job "+(v.reg||""))}
+function catalogueImageChosen(e){let f=e.target.files[0];_catImageData="";
+document.getElementById("catImagePreview").innerHTML="";if(!f)return;
+if(f.size>12*1024*1024)return toast("That photo is very large — pick a smaller screenshot");
+let img=new Image(),url=URL.createObjectURL(f);
+img.onload=()=>{let scale=Math.min(1,1200/Math.max(img.width,img.height));
+let c=document.createElement("canvas");c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);
+c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+_catImageData=c.toDataURL("image/jpeg",0.8);
+if(_catImageData.length>1500000){_catImageData="";return toast("Diagram photo still too large to save safely — crop it and try again")}
+document.getElementById("catImagePreview").innerHTML='<img class="diagthumb" alt="Diagram screenshot preview" src="'+_catImageData+'"><p class="small">Diagram photo ready to save with the part.</p>'};
+img.onerror=()=>toast("Could not read that image");img.src=url}
+function cataloguePartFromForm(){return{id:uid(),ts:Date.now(),jobId:document.getElementById("catJob").value,
+reg:catReg.value.trim().toUpperCase(),vin:catVin.value.trim().toUpperCase(),vehicleDesc:catVehicleDesc(),
+area:catArea.value+(catSide.value?" — "+catSide.value:""),part:catPart.value.trim(),
+partNo:catPartNo.value.trim().toUpperCase(),qty:Math.max(1,parseInt(catQty.value)||1),
+price:catPrice.value.trim(),supplier:catSupplier.value.trim(),diagramRef:catDiagramRef.value.trim(),
+diagramUrl:catDiagramUrl.value.trim(),notes:catNotes.value.trim(),diagramImage:_catImageData,sentToParts:false}}
+function sendCataloguePart(id){let p=(S.catalogueParts||[]).find(x=>x.id==id);if(!p)return;
+if(!p.jobId)return toast("Choose a job for this part first");
+let o=createOrder(p.jobId,[{part:p.part,qty:p.qty,partNo:p.partNo,price:p.price,supplier:p.supplier,
+diagramRef:p.diagramRef,diagramUrl:p.diagramUrl,area:p.area,vehicleDesc:p.vehicleDesc,notes:p.notes,
+diagramImage:p.diagramImage,catalogueId:p.id,level:"Exact catalogue part",
+why:"Part number confirmed from diagram"+(p.vin?" against VIN "+p.vin:"")+" — re-check before ordering"}],
+"Parts catalogue ("+(p.vehicleDesc||p.reg||"vehicle")+")");
+if(o){p.sentToParts=true;saveAndSync();render();toast("Sent to Parts Department with part number");showTab("parts")}}
+function saveCataloguePart(send){let p=cataloguePartFromForm();
+if(!p.part)return toast("Enter the part name from the diagram");
+if(!p.partNo&&!confirm("No part number entered. Save anyway? The whole point is the exact number — check the diagram first if you can."))return;
+if(send&&!p.jobId)return toast("Choose a job at the top, or save to the catalogue list only");
+S.catalogueParts.unshift(p);
+let j=S.jobs.find(x=>x.id==p.jobId);
+if(j){let v=S.vehicles.find(x=>x.id==j.vehicleId);
+if(v){if(p.vin)v.vin=p.vin;if(catYear.value.trim())v.year=catYear.value.trim();if(catTrim.value.trim())v.trim=catTrim.value.trim()}}
+catPart.value=catPartNo.value=catPrice.value=catDiagramRef.value=catDiagramUrl.value=catNotes.value="";
+catQty.value=1;catImage.value="";_catImageData="";document.getElementById("catImagePreview").innerHTML="";
+if(send){saveAndSync();sendCataloguePart(p.id)}
+else{saveAndSync();render();toast("Saved to catalogue list")}}
+function deleteCataloguePart(id){if(!confirm("Delete this saved catalogue part? Parts already sent to the queue stay there."))return;
+S.catalogueParts=S.catalogueParts.filter(x=>x.id!=id);saveAndSync();render()}
+
 /* ---- Paint / Sikkens Autowave ---- */
 function renderPaint(){let box=document.getElementById("paintList");if(!box)return;
 let open=S.jobs.filter(j=>j.stage!="Collected");

@@ -10,6 +10,7 @@ Most bodyshop problems aren't the repair itself — they're someone not being to
 
 - **Job board** — jobs by repair stage (booked in, awaiting approval, awaiting parts, in repair, paint, quality check, ready to collect), with due dates, priorities, customers, vehicles and technicians.
 - **Damage checker** — tap where the car was hit, set the severity and tick the visible damage. It predicts likely hidden broken parts, ranked *likely / possible / check on strip*, with reasons, safety warnings and next steps such as ADAS recalibration and wheel alignment.
+- **Parts catalogue lookup** — enter reg/VIN, make, model, year, trim and the area/system (bumpers, doors, lamps, cooling, suspension, SRS, ADAS, clips and more), then open the right external manufacturer/parts catalogue diagram (7zap, Partsouq, Catcar, RealOEM for BMW/Mini, ETKA diagram search for VW Group, PartsLink24, plus diagram searches built from the car). Manufacturer diagrams are licensed, so they open in the external catalogue rather than being bundled for every car in Europe. Save the exact part name, part number, quantity, price, supplier, diagram/position reference and a diagram screenshot, and it flows into the Parts Department queue. Always confirm the part number against the VIN before ordering.
 - **Automatic parts ordering** — predicted parts can be sent straight to a Parts Department queue (to order → ordered → received → fitted), with quantities, part numbers, supplier and ETA. Orders can be emailed, copied, printed or exported as CSV.
 - **Colour code + Sikkens Autowave 2.0 variant checker** — the vehicle colour code sits on every job and in a Paint tab for all staff. Enter how the car compares with the standard variant (lighter/darker, redder/yellower/bluer/greener, flake, tri-coat) and it recommends which variant to start with, with groundcoat, spray-out card and blending steps. It is a starting point from your observations, not the Sikkens formula — always confirm with the variant deck and a spray-out card before painting.
 - **Pop-up notes for every employee** — each person picks their name; new parts orders, paint codes/variants, job moves and parts arriving pop up and land in an Updates list where each person taps *Seen*, so you can see exactly who has read what.
@@ -22,7 +23,7 @@ Open the folder in VS Code, then open `index.html` in any browser (or use the Li
 
 - `index.html` — page structure
 - `style.css` — all styling
-- `script.js` — all app logic (job board, damage checker, parts ordering, paint variant checker, pop-up notes)
+- `script.js` — all app logic (job board, damage checker, parts catalogue lookup, parts ordering, paint variant checker, pop-up notes)
 
 ## Honest status
 
