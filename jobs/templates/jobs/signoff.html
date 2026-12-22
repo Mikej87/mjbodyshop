@@ -1,0 +1,54 @@
+{% extends "jobs/base.html" %}
+{% block title %}Sign off · MJBodyshop{% endblock %}
+{% block content %}
+<h1>✍️ Sign off — {{ job.vehicle.registration }}</h1>
+{% if current %}<p class="note">Already signed off by {{ current.technician_name }} on {{ current.signed_at|date:"d M Y H:i" }}.
+Sign-offs are locked; a new one needs a reason and the old one stays in the history.</p>{% endif %}
+<p class="muted">Complete the quality checklist, then sign with a finger or mouse to say the work is complete to standard.</p>
+<form method="post" class="panel" id="signoffForm">{% csrf_token %}
+{{ form.non_field_errors }}
+<p>{{ form.technician.label_tag }} {{ form.technician }}</p>
+<p>{{ form.technician_name.label_tag }} {{ form.technician_name }} {{ form.technician_name.errors }}</p>
+<table>
+<tr><th>Check</th><th>Done / N/A</th></tr>
+<tr><td>Repair to standard</td><td>{{ form.repair_to_standard }}</td></tr>
+<tr><td>Paint finish / colour match</td><td>{{ form.paint_finish }}</td></tr>
+<tr><td>Panel gaps / alignment</td><td>{{ form.panel_gaps }}</td></tr>
+<tr><td>Lights / sensors / ADAS recalibration</td><td>{{ form.lights_sensors_adas }}</td></tr>
+<tr><td>Road test</td><td>{{ form.road_test }}</td></tr>
+<tr><td>Valet</td><td>{{ form.valet }}</td></tr>
+<tr><td>Parts fitted as ordered</td><td>{{ form.parts_fitted }}</td></tr>
+</table>
+<p>{{ form.notes.label_tag }} {{ form.notes }}</p>
+<h3>Technician signature</h3>
+<canvas id="sigPad" class="sigpad" width="560" height="180"></canvas>
+<p><button type="button" class="button secondary" onclick="clearPad('sigPad','id_signature')">Clear signature</button></p>
+{{ form.signature }} {{ form.signature.errors }}
+<h3>Customer collection (optional)</h3>
+<p>{{ form.customer_name.label_tag }} {{ form.customer_name }}</p>
+<canvas id="custPad" class="sigpad" width="560" height="180"></canvas>
+<p><button type="button" class="button secondary" onclick="clearPad('custPad','id_customer_signature')">Clear customer signature</button></p>
+{{ form.customer_signature }}
+<p>{{ form.supersede_reason.label_tag }} {{ form.supersede_reason }} {{ form.supersede_reason.errors }}</p>
+<p><label>{{ form.move_to_ready }} {{ form.move_to_ready.label }}</label></p>
+<button type="submit">Sign off job</button>
+</form>
+<script>
+function setupPad(canvasId, fieldId){
+  var canvas=document.getElementById(canvasId), ctx=canvas.getContext("2d"), drawing=false;
+  ctx.lineWidth=2.5; ctx.lineCap="round"; ctx.strokeStyle="#17202a";
+  function pos(e){var r=canvas.getBoundingClientRect();
+    return {x:(e.clientX-r.left)*canvas.width/r.width, y:(e.clientY-r.top)*canvas.height/r.height};}
+  canvas.addEventListener("pointerdown",function(e){drawing=true;var p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);canvas.setPointerCapture(e.pointerId);});
+  canvas.addEventListener("pointermove",function(e){if(!drawing)return;var p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();});
+  canvas.addEventListener("pointerup",function(){drawing=false;document.getElementById(fieldId).value=canvas.toDataURL("image/png");});
+}
+function clearPad(canvasId, fieldId){
+  var canvas=document.getElementById(canvasId);
+  canvas.getContext("2d").clearRect(0,0,canvas.width,canvas.height);
+  document.getElementById(fieldId).value="";
+}
+setupPad("sigPad","id_signature");
+setupPad("custPad","id_customer_signature");
+</script>
+{% endblock %}

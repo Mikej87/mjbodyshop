@@ -1,0 +1,13 @@
+{% extends "jobs/base.html" %}
+{% block title %}Parts catalogue · MJBodyshop{% endblock %}
+{% block content %}
+<h1>Parts catalogue — {{ job.vehicle.registration }}</h1>
+<p>{{ job.vehicle.make }} {{ job.vehicle.model }} {{ job.vehicle.trim }} {{ job.vehicle.year|default:"" }}
+{% if job.vehicle.vin %}· VIN {{ job.vehicle.vin }}{% endif %}</p>
+<section class="panel"><h2>Diagram links</h2>
+<ul>{% for label,url in links %}<li><a href="{{ url }}" target="_blank" rel="noopener">{{ label }} ↗</a></li>{% endfor %}</ul>
+<p class="note">Manufacturer diagrams are licensed, so they open in the external catalogue (PartsLink24 needs a trade login). Confirm the exact part number against the VIN before ordering.</p></section>
+<h2>Save the exact part</h2>
+<form method="post" enctype="multipart/form-data" class="panel">{% csrf_token %}{{ form.as_p }}
+<button type="submit">Save part</button></form>
+{% endblock %}

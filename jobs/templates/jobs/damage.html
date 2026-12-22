@@ -1,0 +1,21 @@
+{% extends "jobs/base.html" %}
+{% block title %}Damage checker · MJBodyshop{% endblock %}
+{% block content %}
+<h1>Damage checker — {{ job.vehicle.registration }}</h1>
+<p class="muted">Tap where the car was hit, set severity, tick visible damage. Predictions rank hidden parts likely / possible / check on strip — a starting point for strip-down, not a guarantee.</p>
+<form method="post" class="panel">{% csrf_token %}{{ form.as_p }}
+<button type="submit" name="action" value="predict">Predict parts</button>
+{% if result %}<button type="submit" name="action" value="save">Save to job{% if form.auto_order.value %} + auto-order{% endif %}</button>{% endif %}
+</form>
+{% if result %}
+<section class="panel" style="margin-top:1rem">
+<h2>{{ result.area_label }}</h2>
+{% for w in result.warnings %}<p class="warn">⚠️ {{ w }}</p>{% endfor %}
+<table><tr><th>Part</th><th>Level</th><th>Reason</th></tr>
+{% for p in result.parts %}<tr><td><strong>{{ p.part }}</strong></td><td>{{ p.level }}</td><td class="muted">{{ p.why }}</td></tr>{% endfor %}
+</table>
+<h3>Next steps</h3><ul>{% for n in result.next_steps %}<li>{{ n }}</li>{% endfor %}</ul>
+<p class="muted">Saving sends likely + possible parts to the Parts Department queue and pops a note to all staff (check-on-strip parts are not auto-ordered).</p>
+</section>
+{% endif %}
+{% endblock %}

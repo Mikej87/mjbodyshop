@@ -1,0 +1,117 @@
+{% extends "jobs/base.html" %}
+{% block title %}Job {{ job.pk }} · MJBodyshop{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1>Job #{{ job.pk }} — <span class="reg">{{ job.vehicle.registration }}</span></h1>
+  <a class="button secondary" href="{% url 'jobs:damage' job.pk %}">Damage checker</a>
+  <a class="button secondary" href="{% url 'jobs:catalogue' job.pk %}">Parts catalogue</a>
+  <a class="button secondary" href="{% url 'jobs:paint_edit' job.pk %}">Paint / MIXIT</a>
+  <a class="button secondary" href="{% url 'jobs:photo_add' job.pk %}">Add photo</a>
+  <a class="button secondary" href="{% url 'jobs:sign_off' job.pk %}">Sign off</a>
+  <a class="button" href="{% url 'jobs:update' job.pk %}">Edit job</a>
+</div>
+
+<section class="panel">
+  <p><span class="badge">{{ job.get_status_display }}</span> <span class="badge">{{ job.get_priority_display }} priority</span>
+  {% if current_signoff %}<span class="badge">✍️ Signed off — {{ current_signoff.technician_name }}</span>{% endif %}</p>
+  <table>
+    <tr><th>Customer</th><td>{{ job.customer.name }}{% if job.customer.phone %} · {{ job.customer.phone }}{% endif %}{% if job.customer.email %} · {{ job.customer.email }}{% endif %}</td></tr>
+    <tr><th>Vehicle</th><td>{{ job.vehicle.registration }} — {{ job.vehicle.make }} {{ job.vehicle.model }} {{ job.vehicle.trim }}{% if job.vehicle.colour %}, {{ job.vehicle.colour }}{% endif %}{% if job.vehicle.year %}, {{ job.vehicle.year }}{% endif %}{% if job.vehicle.vin %}<br>VIN {{ job.vehicle.vin }}{% endif %}</td></tr>
+    <tr><th>Technician</th><td>{{ job.technician|default:"Unassigned" }}</td></tr>
+    <tr><th>Booked in / Due</th><td>{{ job.booked_in_date|date:"d M Y" }} / <span class="{% if job.is_overdue %}overdue{% endif %}">{{ job.due_date|date:"d M Y"|default:"Not set" }}</span></td></tr>
+    <tr><th>Insurer / Claim</th><td>{{ job.insurer|default:"—" }} / {{ job.claim_reference|default:"—" }}</td></tr>
+    <tr><th>Damage</th><td>{{ job.damage_description|linebreaksbr|default:"—" }}</td></tr>
+    <tr><th>Notes</th><td>{{ job.notes|linebreaksbr|default:"—" }}</td></tr>
+  </table>
+</section>
+
+<div class="grid" style="margin-top:1rem">
+<section class="panel">
+  <h2>🎨 Paint &amp; Sikkens MIXIT</h2>
+  <p>Colour code: <strong id="colourCode">{{ paint.colour_code|default:job.vehicle.colour_code|default:"—" }}</strong>
+  {{ paint.colour_name }} {{ paint.finish }}<br>
+  Sikkens Autowave 2.0 variant: {{ paint.sikkens_variant|default:"—" }}<br>
+  MIXIT formula: {{ paint.mixit_formula|default:"—" }} · Variant in MIXIT: {{ paint.mixit_variant|default:"—" }}<br>
+  Checked: {{ paint.mixit_checked_date|date:"d M Y"|default:"—" }} {{ paint.mixit_checked_by }}<br>
+  Spray-out: {{ paint.get_spray_out_status_display }} · Blend: {{ paint.blend_panels|default:"—" }}</p>
+  {% if paint.painter_notes %}<p>{{ paint.painter_notes|linebreaksbr }}</p>{% endif %}
+  <p><a class="button" href="https://app.mixitcloud.com" target="_blank" rel="noopener">Open MIXIT ↗</a>
+  <button type="button" class="secondary button" onclick="copyColour()">📋 Copy colour code for MIXIT</button></p>
+  <p class="muted">MIXIT needs your AkzoNobel/Sikkens login. Confirm the formula/variant in MIXIT and with a spray-out card before painting.</p>
+</section>
+
+<section class="panel">
+  <h2>📐 Parts catalogue diagrams</h2>
+  <ul>{% for label,url in catalogue_links %}<li><a href="{{ url }}" target="_blank" rel="noopener">{{ label }} ↗</a></li>{% endfor %}</ul>
+  <p class="muted">Manufacturer diagrams are licensed, so they open in the external catalogue. Confirm the exact part number against the VIN before ordering.</p>
+  {% for part in job.catalogue_parts.all %}
+    <p><strong>{{ part.part_name }}</strong> {{ part.part_number }} ×{{ part.quantity }}
+    {% if part.diagram_ref %}· diagram {{ part.diagram_ref }}{% endif %}
+    {% if part.sent_to_parts %}· sent to Parts{% endif %}</p>
+  {% empty %}<p class="muted">No exact catalogue parts saved yet.</p>{% endfor %}
+</section>
+</div>
+
+<section class="panel" style="margin-top:1rem">
+  <h2>Damage assessments</h2>
+  {% for a in job.damage_assessments.all %}
+    <h3>{{ a.area_label }} · {{ a.get_severity_display }} · {{ a.created_at|date:"d M Y H:i" }}</h3>
+    {% for w in a.warnings %}<p class="warn">⚠️ {{ w }}</p>{% endfor %}
+    <table><tr><th>Part</th><th>Level</th><th>Reason</th><th>Strip check</th></tr>
+    {% for p in a.predicted_parts.all %}
+      <tr><td>{{ p.part_name }}</td><td>{{ p.get_level_display }}</td><td class="muted">{{ p.reason }}</td>
+      <td><form method="post" action="{% url 'jobs:tick_part' p.pk %}">{% csrf_token %}
+        <button type="submit" class="button secondary">{% if p.ticked_off %}✓ Ticked off{% else %}Tick off{% endif %}</button></form></td></tr>
+    {% endfor %}</table>
+    {% if a.next_steps %}<h4>Next steps</h4><ul>{% for n in a.next_steps %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  {% empty %}<p class="muted">No damage assessment yet — run the damage checker.</p>{% endfor %}
+</section>
+
+<section class="panel" style="margin-top:1rem">
+  <h2>🧰 Parts orders</h2>
+  {% for order in job.parts_orders.all %}
+    <h3>Order #{{ order.pk }} · {{ order.get_status_display }} · {{ order.source }}</h3>
+    <table><tr><th>Part</th><th>Number</th><th>Qty</th><th>Status</th><th>Supplier / ETA</th></tr>
+    {% for line in order.lines.all %}
+      <tr><td>{{ line.part_name }}{% if line.diagram_ref %}<br><span class="muted">diagram {{ line.diagram_ref }}</span>{% endif %}</td>
+      <td>{{ line.part_number|default:"—" }}</td><td>{{ line.quantity }}</td>
+      <td>{{ line.get_status_display }}</td><td>{{ line.supplier }} {{ line.eta|date:"d M Y" }}</td></tr>
+    {% endfor %}</table>
+  {% empty %}<p class="muted">No parts orders yet.</p>{% endfor %}
+</section>
+
+<section class="panel" id="photos" style="margin-top:1rem">
+  <h2>📷 Photos</h2>
+  <div class="photos">
+  {% for photo in job.photos.all %}
+    <figure style="margin:0"><a href="{{ photo.image.url }}" target="_blank"><img src="{{ photo.image.url }}" alt="{{ photo.caption }}"></a>
+    <figcaption class="muted">{{ photo.get_stage_display }}{% if photo.caption %} — {{ photo.caption }}{% endif %}<br>
+    {{ photo.uploaded_by_name }} · {{ photo.created_at|date:"d M Y H:i" }}</figcaption></figure>
+  {% empty %}<p class="muted">No photos yet.</p>{% endfor %}
+  </div>
+</section>
+
+<section class="panel" id="signoff" style="margin-top:1rem">
+  <h2>✍️ Sign-off</h2>
+  {% for s in job.signoffs.all %}
+    <p><strong>{{ s.technician_name }}</strong> · {{ s.signed_at|date:"d M Y H:i" }}
+    {% if s.is_current %}<span class="badge">Current</span>{% else %}<span class="badge">Superseded</span>{% endif %}</p>
+    <p class="muted">Repair {{ s.repair_to_standard }} · Paint {{ s.paint_finish }} · Gaps {{ s.panel_gaps }} ·
+    Lights/ADAS {{ s.lights_sensors_adas }} · Road test {{ s.road_test }} · Valet {{ s.valet }} · Parts {{ s.parts_fitted }}
+    {% if s.supersede_reason %}<br>Reason: {{ s.supersede_reason }}{% endif %}</p>
+    {% if s.notes %}<p>{{ s.notes|linebreaksbr }}</p>{% endif %}
+    <img class="sig" src="{{ s.signature }}" alt="Technician signature">
+    {% if s.customer_signature %}<p>Customer collection: {{ s.customer_name }}</p>
+    <img class="sig" src="{{ s.customer_signature }}" alt="Customer signature">{% endif %}
+  {% empty %}<p class="muted">Not signed off yet.</p>{% endfor %}
+</section>
+
+<script>
+function copyColour(){
+  var text = "{{ job.vehicle.make }} {{ job.vehicle.model }} {{ job.vehicle.year|default:'' }} " +
+    document.getElementById("colourCode").textContent.trim() + " {{ paint.mixit_variant|default:paint.sikkens_variant }}";
+  if (navigator.clipboard) { navigator.clipboard.writeText(text.trim()); alert("Copied for MIXIT: " + text.trim()); }
+  else { prompt("Copy for MIXIT:", text.trim()); }
+}
+</script>
+{% endblock %}

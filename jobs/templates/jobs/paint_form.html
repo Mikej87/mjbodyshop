@@ -1,0 +1,11 @@
+{% extends "jobs/base.html" %}
+{% block title %}Paint / MIXIT · MJBodyshop{% endblock %}
+{% block content %}
+<h1>🎨 Paint — {{ job.vehicle.registration }}</h1>
+<p><a class="button" href="https://app.mixitcloud.com" target="_blank" rel="noopener">Open MIXIT ↗</a>
+<a class="button secondary" href="https://play.google.com/store/apps/details?id=com.akzonobel.mixit" target="_blank" rel="noopener">MIXIT Android app</a>
+<a class="button secondary" href="https://apps.apple.com/app/akzonobel-mixit/id1173916420" target="_blank" rel="noopener">MIXIT iPhone app</a></p>
+<p class="note">MIXIT is AkzoNobel's cloud colour lookup (2m+ formulas/variants incl. Sikkens Autowave 2.0) and needs your own login/licence — sign in there, never share your password. Confirm formula/variant in MIXIT and with a spray-out card before painting. The variant checker in the app is only a starting point, not the Sikkens formula.</p>
+<form method="post" class="panel">{% csrf_token %}{{ form.as_p }}
+<button type="submit">Save paint details &amp; pop note to staff</button></form>
+{% endblock %}

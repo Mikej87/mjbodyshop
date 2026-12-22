@@ -1,0 +1,14 @@
+{% extends "jobs/base.html" %}
+{% block title %}Paint · MJBodyshop{% endblock %}
+{% block content %}
+<h1>🎨 Paint</h1>
+<div class="panel" style="overflow-x:auto"><table>
+<tr><th>Vehicle</th><th>Customer</th><th>Stage</th><th>Colour code</th><th></th></tr>
+{% for job in jobs %}<tr>
+<td><a href="{{ job.get_absolute_url }}"><span class="reg">{{ job.vehicle.registration }}</span></a> {{ job.vehicle.make }} {{ job.vehicle.model }}</td>
+<td>{{ job.customer.name }}</td><td>{{ job.get_status_display }}</td>
+<td>{{ job.paint_info.colour_code|default:job.vehicle.colour_code|default:"—" }}</td>
+<td><a href="{% url 'jobs:paint_edit' job.pk %}">Paint / MIXIT</a></td></tr>
+{% empty %}<tr><td colspan="5">No jobs in repair/paint/quality check.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

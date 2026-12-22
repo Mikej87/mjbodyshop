@@ -1,0 +1,8 @@
+{% extends "jobs/base.html" %}
+{% block title %}Add photo · MJBodyshop{% endblock %}
+{% block content %}
+<h1>📷 Add photo — {{ job.vehicle.registration }}</h1>
+<p class="muted">Photos are stored on the server and visible to all staff, with a pop note when added.</p>
+<form method="post" enctype="multipart/form-data" class="panel">{% csrf_token %}{{ form.as_p }}
+<button type="submit">Upload photo</button></form>
+{% endblock %}

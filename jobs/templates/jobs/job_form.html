@@ -1,0 +1,15 @@
+{% extends "jobs/base.html" %}
+{% block title %}{{ title }} · Accident Repair Jobs{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p class="muted">Need a new record first?
+  <a href="{% url 'jobs:customer_create' %}">Add customer</a> ·
+  <a href="{% url 'jobs:vehicle_create' %}">Add vehicle</a> ·
+  <a href="{% url 'jobs:technician_create' %}">Add technician</a>
+</p>
+<form method="post" class="panel">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Save job</button>
+</form>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends "jobs/base.html" %}
+{% block title %}Parts Department · MJBodyshop{% endblock %}
+{% block content %}
+<h1>🧰 Parts Department queue</h1>
+{% for order in orders %}
+<section class="panel" style="margin-bottom:1rem">
+<h2><a href="{{ order.job.get_absolute_url }}">{{ order.job.vehicle.registration }}</a> — {{ order.job.customer.name }}
+<span class="badge">{{ order.get_status_display }}</span></h2>
+<p class="muted">{{ order.source }} · {{ order.created_at|date:"d M Y H:i" }}</p>
+{% for line in order.lines.all %}
+<form method="post" action="{% url 'jobs:parts_line_update' line.pk %}" class="toolbar" style="align-items:end">
+{% csrf_token %}
+<label>Part<input name="part_name" value="{{ line.part_name }}"></label>
+<label>Number<input name="part_number" value="{{ line.part_number }}"></label>
+<label>Qty<input name="quantity" type="number" min="1" value="{{ line.quantity }}" style="width:70px"></label>
+<label>Price<input name="price" value="{{ line.price|default:'' }}" style="width:90px"></label>
+<label>Supplier<input name="supplier" value="{{ line.supplier }}"></label>
+<label>ETA<input name="eta" type="date" value="{{ line.eta|date:'Y-m-d' }}"></label>
+<label>Status<select name="status">
+<option value="to_order" {% if line.status == "to_order" %}selected{% endif %}>To order</option>
+<option value="check_first" {% if line.status == "check_first" %}selected{% endif %}>Check first</option>
+<option value="ordered" {% if line.status == "ordered" %}selected{% endif %}>Ordered</option>
+<option value="received" {% if line.status == "received" %}selected{% endif %}>Received</option>
+</select></label>
+<input type="hidden" name="diagram_ref" value="{{ line.diagram_ref }}">
+<input type="hidden" name="notes" value="{{ line.notes }}">
+<button type="submit">Update</button>
+</form>
+{% endfor %}
+</section>
+{% empty %}<p class="panel">Nothing waiting — all parts received. 🎉</p>{% endfor %}
+{% endblock %}

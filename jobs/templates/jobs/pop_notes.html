@@ -1,0 +1,20 @@
+{% extends "jobs/base.html" %}
+{% block title %}Pop notes · MJBodyshop{% endblock %}
+{% block content %}
+<h1>🔔 Pop notes</h1>
+<p><a href="{% url 'jobs:pop_notes' %}">All</a> · <a href="{% url 'jobs:pop_notes' %}?unread=1">Unread ({{ unread_pop_notes }})</a></p>
+<form method="post" class="panel">{% csrf_token %}{{ form.as_p }}
+<button type="submit">Post pop note to staff</button></form>
+{% for note in notes %}
+<section class="panel {% if user not in note.seen_by.all %}unread{% endif %}" style="margin-top:1rem">
+<strong>{{ note.title }}</strong> <span class="badge">{{ note.get_department_display }}</span>
+{% if note.body %}<p>{{ note.body|linebreaksbr }}</p>{% endif %}
+<p class="muted">{{ note.created_by_name }} · {{ note.created_at|date:"d M Y H:i" }} ·
+Seen by: {% for u in note.seen_by.all %}{{ u.get_full_name|default:u.username }}{% if not forloop.last %}, {% endif %}{% empty %}nobody yet{% endfor %}</p>
+{% if note.job %}<a href="{{ note.job.get_absolute_url }}">Open job {{ note.job.vehicle.registration }}</a>{% endif %}
+{% if user not in note.seen_by.all %}
+<form method="post" action="{% url 'jobs:pop_note_seen' note.pk %}" style="display:inline">{% csrf_token %}
+<button type="submit">✓ Seen</button></form>{% endif %}
+</section>
+{% empty %}<p class="panel" style="margin-top:1rem">No pop notes.</p>{% endfor %}
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "jobs/base.html" %}
+{% block title %}Job board · Accident Repair Jobs{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1>Job board</h1>
+  <a class="button secondary" href="{% url 'jobs:customer_create' %}">Add customer</a>
+  <a class="button secondary" href="{% url 'jobs:vehicle_create' %}">Add vehicle</a>
+  <a class="button secondary" href="{% url 'jobs:technician_create' %}">Add technician</a>
+  <a class="button" href="{% url 'jobs:create' %}">Add job</a>
+</div>
+
+<section class="stats">
+  <div class="stat"><strong>{{ open_count }}</strong>Open jobs</div>
+  <div class="stat"><strong>{{ due_today_jobs|length }}</strong>Due today</div>
+  <div class="stat"><strong>{{ overdue_jobs|length }}</strong>Overdue</div>
+</section>
+
+{% if overdue_jobs %}
+<section class="panel" style="margin-bottom:1rem">
+  <h2>Needs attention</h2>
+  {% for job in overdue_jobs %}
+    <p><a href="{{ job.get_absolute_url }}"><span class="reg">{{ job.vehicle.registration }}</span></a>
+    — {{ job.customer.name }}, {{ job.get_status_display }},
+    <span class="overdue">due {{ job.due_date|date:"d M Y" }}</span></p>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="board">
+  {% for column in columns %}
+  <article class="column">
+    <h2>{{ column.label }} <span class="count">{{ column.count }}</span></h2>
+    {% for job in column.jobs %}
+      <div class="job">
+        <a href="{{ job.get_absolute_url }}"><span class="reg">{{ job.vehicle.registration }}</span></a>
+        <div>{{ job.vehicle.make }} {{ job.vehicle.model }}</div>
+        <div class="muted">{{ job.customer.name }}</div>
+        {% if job.technician %}<div class="muted">{{ job.technician.name }}</div>{% endif %}
+        {% if job.due_date %}
+          <div class="{% if job.is_overdue %}overdue{% else %}muted{% endif %}">
+            Due {{ job.due_date|date:"d M Y" }}
+          </div>
+        {% endif %}
+        <span class="badge">{{ job.get_priority_display }} priority</span>{% if job.photo_count %} <span class="badge">📷 {{ job.photo_count }}</span>{% endif %}
+      </div>
+    {% empty %}
+      <p class="muted">No jobs here.</p>
+    {% endfor %}
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}

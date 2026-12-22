@@ -1,0 +1,8 @@
+{% extends "jobs/base.html" %}
+{% block title %}Log in · MJBodyshop{% endblock %}
+{% block content %}
+<h1>Log in to MJBodyshop</h1>
+<p class="muted">Staff only. Eliminate the problems between human communication.</p>
+<form method="post" class="panel">{% csrf_token %}{{ form.as_p }}
+<button type="submit">Log in</button></form>
+{% endblock %}
