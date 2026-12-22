@@ -4,7 +4,7 @@
 <title>Body Shop App — Accident Repair Jobs</title>
 <link rel="stylesheet" href="style.css"></head>
 <body>
-<header><h1>🔧 Body Shop App</h1><p>Accident repair jobs • Parts catalogue & ordering • Sikkens Autowave + MIXIT paint • Staff pop-up notes</p>
+<header><h1>🔧 Body Shop App</h1><p>Accident repair jobs • Parts catalogue & ordering • Sikkens Autowave + MIXIT paint • Job photos & sign-off • Staff pop-up notes</p>
 <div class="who"><label for="currentUser" style="color:#fff;margin:0">👤 I am:</label>
 <select id="currentUser" onchange="setCurrentUser(this.value)"></select>
 <span id="whoHint" style="color:#cbd5e1;font-size:13px">Pick your name so updates show who has seen them.</span></div></header>
@@ -14,6 +14,7 @@
 <button data-tab="catalogue">📐 Parts catalogue</button>
 <button data-tab="parts">🧰 Parts department <span class="badge hidden" id="partsBadge">0</span></button>
 <button data-tab="paint">🎨 Paint / colour codes</button>
+<button data-tab="photos">📷 Photos &amp; sign-off</button>
 <button data-tab="updates">🔔 Updates <span class="badge hidden" id="updatesBadge">0</span></button>
 <button data-tab="people">Customers / vehicles / techs</button>
 <button data-tab="help">Help &amp; backup</button>
@@ -158,12 +159,59 @@
 </div>
 </div></section>
 
+
+<section id="tab-photos" class="hidden"><div class="grid">
+<div class="card"><h2>📷 Job photos</h2>
+<p class="small">Technicians can add photos at every stage — arrival, strip-down, repair, paint, quality check and complete — so everyone can see the condition of the car and the work done. Photos are shrunk before saving. <b>Browser storage is limited (often only a few MB in total)</b>, so keep to the photos that matter, delete duplicates, and export a backup in Help &amp; backup after adding important photos. If storage fills up, the app will refuse the new photo rather than lose existing data.</p>
+<label>Job</label><select id="photoJob" onchange="setPhotoJob(this.value)"></select>
+<div class="row"><div><label>Photo stage</label><select id="photoStage">
+<option>Arrival / before</option><option>Strip-down</option><option>Repair in progress</option><option>Paint</option>
+<option>Quality check</option><option>Complete / after</option><option>Other</option></select></div>
+<div><label>Uploaded by</label><select id="photoBy"></select></div></div>
+<label>Caption / notes (applies to photos added now)</label>
+<input id="photoCaption" placeholder="e.g. N/S front corner before strip — bumper brackets broken">
+<label>Add photos (camera or files — you can pick several)</label>
+<input id="photoFiles" type="file" accept="image/*" multiple onchange="jobPhotosChosen(event)">
+<p class="small">On a phone, tapping above lets you take a photo or choose from your gallery. Date and time are added automatically, and staff get a pop-up note.</p>
+<div class="toolbar"><select id="photoFilter" onchange="renderPhotos()" style="width:auto">
+<option value="">All photo stages</option><option>Arrival / before</option><option>Strip-down</option>
+<option>Repair in progress</option><option>Paint</option><option>Quality check</option><option>Complete / after</option><option>Other</option></select>
+<button class="btn" type="button" onclick="printJobSummary()">🖨 Print job summary</button>
+<button class="btn" type="button" onclick="copyJobSummary()">📋 Copy job summary</button></div>
+<div id="photoGallery"></div></div>
+
+<div class="card"><h2>✍️ Completion sign-off</h2>
+<p class="small">Sign to say the work was completed to the required standard. A signed sign-off is locked — it cannot be edited. If something changes, create a new sign-off with a reason; the old one stays in the history below.</p>
+<div id="signoffCurrent"></div>
+<h3 style="margin-top:16px">Quality checklist</h3>
+<div id="signoffChecks"></div>
+<label>Notes / defects / anything outstanding</label>
+<textarea id="signoffNotes" rows="3" placeholder="e.g. Small dust nib polished out; ADAS recalibration booked — not complete"></textarea>
+<div class="row"><div><label>Technician signing off</label><select id="signoffTech"></select></div>
+<div><label>Date / time</label><input id="signoffWhen" type="datetime-local"></div></div>
+<label id="supersedeWrap" class="hidden">Reason for a new sign-off (required — this job is already signed off)</label>
+<input id="signoffReason" class="hidden" placeholder="e.g. Rectification completed after quality check">
+<label>Technician signature — sign with finger or mouse</label>
+<canvas id="techSig" class="sigpad" width="640" height="200"></canvas>
+<div class="toolbar" style="margin-top:8px"><button class="btn" type="button" onclick="clearSignature('tech')">Clear signature</button></div>
+<h3 style="margin-top:16px">Customer collection signature (optional)</h3>
+<label>Customer name</label><input id="customerSigName" placeholder="Name of person collecting the vehicle">
+<label>Customer signature</label>
+<canvas id="custSig" class="sigpad" width="640" height="200"></canvas>
+<div class="toolbar" style="margin-top:8px"><button class="btn" type="button" onclick="clearSignature('cust')">Clear customer signature</button></div>
+<label style="font-weight:500"><input type="checkbox" id="signoffMoveReady" style="width:auto" checked>
+ Move job to “Ready to collect” when signed off</label>
+<button class="btn primary" type="button" style="width:100%;margin-top:14px;padding:14px" onclick="saveSignoff()">Sign off job — work complete to standard ✓</button>
+<h3 style="margin-top:20px">Sign-off history</h3>
+<div id="signoffHistory"></div></div>
+</div></section>
+
 <section id="tab-updates" class="hidden"><div class="card">
 <h2>🔔 Staff updates &amp; pop-up notes</h2>
 <p class="small">New parts orders, paint codes, variant choices and job changes appear here and pop up on screen. Each employee picks their name at the top, then taps <b>Seen</b> — so you can tell who has read what. Open tabs of this app on the same device update live.</p>
 <div class="toolbar"><button class="btn primary" onclick="markAllSeen()">✓ Mark all as seen by me</button>
 <select id="updatesFilter" onchange="renderUpdates()"><option value="">All updates</option><option value="unread">Unread by me</option>
-<option value="parts">Parts</option><option value="paint">Paint</option><option value="job">Jobs</option></select></div>
+<option value="parts">Parts</option><option value="paint">Paint</option><option value="photos">Photos</option><option value="signoff">Sign-off</option><option value="job">Jobs</option></select></div>
 <div id="updatesList"></div></div></section>
 
 <section id="tab-people" class="hidden"><div class="grid">
@@ -192,7 +240,7 @@
 <label class="btn" style="margin:0">⬆ Import backup<input type="file" accept=".json" class="hidden" onchange="importData(event)"></label>
 <button class="btn" onclick="resetDemo()">Reset to demo jobs</button>
 <button class="btn warn" onclick="clearAll()">Delete all data</button></div>
-<p class="small">Clearing browser history/site data can wipe local storage — the export backup is your safety net.</p>
+<p class="small">Clearing browser history/site data can wipe local storage — the export backup is your safety net. Job photos and signatures also live in that storage and count towards its limit, so export a backup after adding important photos or a sign-off.</p>
 <h3>⚙️ Parts, paint &amp; pop-up settings</h3>
 <label>Parts department email (for “Email parts dept” buttons)</label>
 <input id="setPartsEmail" type="email" placeholder="parts@yourbodyshop.example" onchange="saveSettings()">
@@ -241,12 +289,18 @@
 <a class="btn btnlink" href="https://apps.apple.com/app/akzonobel-mixit/id1173916420" target="_blank" rel="noopener">MIXIT iOS app</a>
 </div>
 <p class="small">MIXIT needs your AkzoNobel/Sikkens login/licence. Copy the colour code, paste it into MIXIT search, record the formula/variant back here, then confirm with a spray-out card. Tip: use the Paint tab’s best-variant checker too. Saving paint/MIXIT details pops a note to all staff.</p>
+<h3>📷 Photos &amp; ✍️ sign-off</h3>
+<div id="jPhotoSignoff"><p class="small">Save the job first, then add photos and sign-off in the Photos &amp; sign-off tab.</p></div>
 <label>Notes / saved damage prediction</label><textarea id="jNotes" rows="5"></textarea>
 <div class="toolbar" style="margin-top:16px">
 <button class="btn primary" type="submit">Save job</button>
 <button class="btn" type="button" onclick="jobDlg.close()">Cancel</button>
 <button class="btn warn hidden" type="button" id="delJob" onclick="deleteJob()">Delete job</button>
 </div></form></dialog>
+<dialog id="photoDlg"><h2 id="photoDlgTitle">Photo</h2>
+<img id="photoDlgImg" alt="Job photo" style="max-width:100%;border-radius:12px">
+<p class="small" id="photoDlgMeta"></p>
+<div class="toolbar"><button class="btn" type="button" onclick="photoDlg.close()">Close</button></div></dialog>
 <div id="toast" style="position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:12px 18px;border-radius:12px;display:none;z-index:99"></div>
 <script src="script.js"></script>
 </body>

@@ -18,11 +18,12 @@ let S; try{S=JSON.parse(localStorage.getItem(KEY))||seed()}catch(e){S=seed()}
 function migrate(){S.customers=S.customers||[];S.vehicles=S.vehicles||[];S.techs=S.techs||[];S.jobs=S.jobs||[];
 S.orders=S.orders||[];S.catalogueParts=S.catalogueParts||[];S.updates=S.updates||[];S.settings=Object.assign({partsEmail:"",autoOrder:false,popNotes:true},S.settings||{});
 S.currentUserId=S.currentUserId||"";S.vehicles.forEach(v=>{v.colourCode=v.colourCode||"";v.vin=v.vin||""});
-S.jobs.forEach(j=>{j.paint=Object.assign({colourCode:"",colourName:"",variant:"",sprayOut:"Not done yet",groundcoat:"",notes:"",codeSource:"",mixitFormula:"",mixitVariant:"",mixitCheckedDate:"",mixitCheckedBy:""},j.paint||{})});
+S.jobs.forEach(j=>{j.photos=Array.isArray(j.photos)?j.photos:[];j.signoffs=Array.isArray(j.signoffs)?j.signoffs:[];j.paint=Object.assign({colourCode:"",colourName:"",variant:"",sprayOut:"Not done yet",groundcoat:"",notes:"",codeSource:"",mixitFormula:"",mixitVariant:"",mixitCheckedDate:"",mixitCheckedBy:""},j.paint||{})});
 S.updates.forEach(u=>u.seenBy=u.seenBy||[])}
 migrate();
 let _bc=null;try{_bc=new BroadcastChannel("bodyShopApp")}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast("Could not save — browser storage unavailable")}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){return false}}
+function saveOrRollback(snapshot,msg){if(save())return true;try{S=JSON.parse(snapshot);migrate()}catch(e){}toast(msg||"Could not save — browser storage is full. Export a backup and delete old photos, then try again.");render();return false}
 function saveAndSync(){save();try{_bc&&_bc.postMessage("changed")}catch(e){}}
 if(_bc)_bc.onmessage=()=>{try{let d=JSON.parse(localStorage.getItem(KEY));if(d){S=d;migrate();render();checkNewPops()}}catch(e){}};
 window.addEventListener("storage",e=>{if(e.key==KEY&&e.newValue){try{S=JSON.parse(e.newValue);migrate();render();checkNewPops()}catch(x){}}});
@@ -39,7 +40,7 @@ seenBy:S.currentUserId?[S.currentUserId]:[]};S.updates.unshift(u);S.updates=S.up
 rememberPop(u.id);showPop(u);return u}
 function showPop(u){if(!S.settings.popNotes)return;let box=document.getElementById("popNotes");if(!box)return;
 let el=document.createElement("div");el.className="pop";el.id="pop-"+u.id;
-let icon=u.type=="parts"?"🧰":u.type=="paint"?"🎨":"🔔";
+let icon=u.type=="parts"?"🧰":u.type=="paint"?"🎨":u.type=="photos"?"📷":u.type=="signoff"?"✍️":"🔔";
 el.innerHTML="<b>"+icon+" "+esc(u.title)+"</b><p>"+esc(u.body)+"</p><p style='font-size:12px;color:#94a3b8'>"+
 esc(u.by||"")+" • "+fmtTime(u.ts)+"</p>"+
 '<button onclick="markSeen(\''+u.id+'\');dismissPop(\''+u.id+'\')">✓ Seen</button>'+
@@ -105,9 +106,9 @@ if(os.some(o=>o.status=="New — to order"))return' <span class="pill parts">�
 return' <span class="pill parts">🧰 Parts '+got+"/"+lines.length+' received</span>'}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
 document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));b.classList.add("on");
-["board","damage","catalogue","parts","paint","updates","people","help"].forEach(t=>document.getElementById("tab-"+t).classList.toggle("hidden",t!=b.dataset.tab));render()});
+["board","damage","catalogue","parts","paint","photos","updates","people","help"].forEach(t=>document.getElementById("tab-"+t).classList.toggle("hidden",t!=b.dataset.tab));render()});
 function showTab(t){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x.dataset.tab==t));
-["board","damage","catalogue","parts","paint","updates","people","help"].forEach(x=>document.getElementById("tab-"+x).classList.toggle("hidden",x!=t));render()}
+["board","damage","catalogue","parts","paint","photos","updates","people","help"].forEach(x=>document.getElementById("tab-"+x).classList.toggle("hidden",x!=t));render()}
 function dueInfo(j){if(!j.due||j.stage=="Collected")return"";let t=dstr(0);
 if(j.due<t)return' <span class="pill over">OVERDUE '+esc(j.due)+'</span>';
 if(j.due==t)return' <span class="pill today">Due today</span>';return' <span class="pill">Due '+esc(j.due)+'</span>'}
@@ -134,8 +135,8 @@ return '<div class="job '+cls+'" onclick="openJob(\''+j.id+'\')"><span class="re
 '<div class="meta"><b>'+esc(v.make+" "+v.model)+'</b>'+(p.name?" • "+esc(p.name):"")+'<br>'+esc(c.name)+(t?"<br>👤 "+esc(t.name):"")+
 (j.damage?"<br>"+esc(j.damage):"")+'<br>'+dueInfo(j)+(j.claim?' <span class="pill">'+esc(j.claim)+'</span>':"")+
 (p.code?'<br><span class="pill paint">🎨 Code '+esc(p.code)+(p.variant?" • "+esc(p.variant):" • variant not chosen")+'</span>':'<br><span class="pill paint">🎨 Colour code needed</span>')+
-partsPill(j)+'</div></div>'}).join("")||'<p class="small">No jobs</p>')+'</div>'}).join("");
-renderPeople();renderCatalogue();renderParts();renderPaint();renderUpdates();renderChrome()}
+partsPill(j)+photoPill(j)+signoffPill(j)+'</div></div>'}).join("")||'<p class="small">No jobs</p>')+'</div>'}).join("");
+renderPeople();renderCatalogue();renderParts();renderPaint();renderPhotos();renderUpdates();renderChrome()}
 function opts(list,label,sel){return list.map(x=>'<option value="'+x.id+'"'+(x.id==sel?" selected":"")+'>'+esc(label(x))+'</option>').join("")}
 function renderPeople(){
 document.getElementById("customers").innerHTML=S.customers.map(c=>'<div class="listitem"><b>'+esc(c.name)+'</b><div class="meta">'+esc([c.phone,c.email].filter(Boolean).join(" • "))+'</div></div>').join("")||'<p class="small">None yet</p>';
@@ -169,7 +170,14 @@ jSprayOut.value=j&&j.paint?j.paint.sprayOut||"Not done yet":"Not done yet";
 jGroundcoat.value=j&&j.paint?j.paint.groundcoat||"":"";jPaintNotes.value=j&&j.paint?j.paint.notes||"":"";
 jMixitFormula.value=p.mixitFormula||"";jMixitVariant.value=p.mixitVariant||"";
 jMixitCheckedDate.value=p.mixitCheckedDate||"";jMixitCheckedBy.value=p.mixitCheckedBy||"";
-delJob.classList.toggle("hidden",!j);jobDlg.showModal()}
+delJob.classList.toggle("hidden",!j);
+let ps=document.getElementById("jPhotoSignoff");
+if(ps){if(!j)ps.innerHTML='<p class="small">Save the job first, then add photos and sign-off in the Photos &amp; sign-off tab.</p>';
+else{let so=activeSignoff(j);ps.innerHTML='<p class="small">📷 '+(j.photos||[]).length+' photo(s) on this job'+
+(so?'<br>✍️ Signed off by <b>'+esc(so.techName)+'</b> — '+esc(fmtTime(so.ts)):'<br>✍️ Not signed off yet')+'</p>'+
+'<div class="toolbar"><button class="btn" type="button" onclick="jobDlg.close();openPhotosForJob(\''+j.id+'\')">📷 Photos &amp; sign-off</button>'+
+'<button class="btn" type="button" onclick="printJobSummary(\''+j.id+'\')">🖨 Print summary</button></div>'}}
+jobDlg.showModal()}
 function saveJob(e){e.preventDefault();
 let old=jId.value?S.jobs.find(x=>x.id==jId.value):null;
 let data={customerId:jCustomer.value,vehicleId:jVehicle.value,techId:jTech.value,stage:jStage.value,priority:jPriority.value,
@@ -201,7 +209,7 @@ a.download="body-shop-backup.json";a.click();toast("Backup downloaded")}
 function importData(e){let f=e.target.files[0];if(!f)return;f.text().then(t=>{let d=JSON.parse(t);
 if(!d.jobs||!d.customers)throw 0;S=d;migrate();saveAndSync();render();toast("Backup imported")}).catch(()=>toast("That file is not a valid backup"))}
 function resetDemo(){if(confirm("Replace current data with demo jobs?")){S=seed();migrate();saveAndSync();render();toast("Demo jobs restored")}}
-function clearAll(){if(confirm("Delete ALL customers, vehicles, employees, jobs, parts orders and updates?")){
+function clearAll(){if(confirm("Delete ALL customers, vehicles, employees, jobs, photos, sign-offs, parts orders and updates?")){
 S={customers:[],vehicles:[],techs:[],jobs:[],orders:[],catalogueParts:[],updates:[],settings:{partsEmail:"",autoOrder:false,popNotes:true},currentUserId:""};
 saveAndSync();render();toast("All data deleted")}}
 function saveSettings(){S.settings.partsEmail=setPartsEmail.value.trim();
@@ -507,13 +515,180 @@ notify("paint","🎨 Paint variant chosen — "+v.reg,
 (j.paint.colourName||v.colour||"")+" • Code "+j.paint.colourCode+" • Sikkens Autowave 2.0: "+variant+
 " • Spray-out still to confirm",j.id);
 saveAndSync();render();toast("Variant saved — staff notified")}
+
+/* ---- Job photos & completion sign-off ---- */
+const PHOTO_STAGES=["Arrival / before","Strip-down","Repair in progress","Paint","Quality check","Complete / after","Other"];
+const SIGNOFF_CHECKS=["Repair completed to the required standard","Paint finish and colour match checked","Panel gaps and alignment checked","Lights, sensors and ADAS recalibration done (or not applicable)","Road test completed (or not applicable)","Vehicle clean / valeted","Parts fitted as ordered"];
+let _photoJobId="",_sigInk={tech:false,cust:false},_sigReady=false;
+function activeSignoff(j){return (j&&j.signoffs&&j.signoffs.length)?j.signoffs[j.signoffs.length-1]:null}
+function photoPill(j){let n=(j.photos||[]).length;return n?' <span class="pill">📷 '+n+' photo'+(n==1?"":"s")+'</span>':""}
+function signoffPill(j){let so=activeSignoff(j);return so?' <span class="pill ok">✍️ Signed off — '+esc(so.techName)+'</span>':""}
+function photoJob(){return S.jobs.find(x=>x.id==_photoJobId)||S.jobs.find(x=>x.stage!="Collected")||S.jobs[0]||null}
+function openPhotosForJob(id){_photoJobId=id;showTab("photos")}
+function setPhotoJob(id){_photoJobId=id;renderPhotos()}
+function staffOptions(sel,includeMe){return '<option value="">— pick a name —</option>'+S.techs.map(t=>'<option value="'+esc(t.name)+'"'+(t.name==sel?" selected":"")+'>'+esc(t.name+(t.role?" ("+t.role+")":""))+'</option>').join("")}
+function renderPhotos(){let sel=document.getElementById("photoJob");if(!sel)return;
+let jobs=S.jobs.slice().sort((a,b)=>(a.stage=="Collected")-(b.stage=="Collected"));
+sel.innerHTML=jobs.map(j=>{let v=veh(j.vehicleId);return '<option value="'+j.id+'">'+esc(v.reg+" — "+v.make+" "+v.model+" ("+j.stage+")")+'</option>'}).join("")||'<option value="">No jobs yet</option>';
+let j=photoJob();if(j){_photoJobId=j.id;sel.value=j.id}
+let by=document.getElementById("photoBy"),curBy=by.value||meName();
+by.innerHTML=staffOptions(curBy);if([...by.options].some(o=>o.value==curBy))by.value=curBy;
+let st=document.getElementById("signoffTech"),curTech=st.value||meName();
+st.innerHTML=staffOptions(curTech);if([...st.options].some(o=>o.value==curTech))st.value=curTech;
+let when=document.getElementById("signoffWhen");
+if(!when.value){let n=new Date();n.setMinutes(n.getMinutes()-n.getTimezoneOffset());when.value=n.toISOString().slice(0,16)}
+let checks=document.getElementById("signoffChecks");
+if(!checks.children.length)checks.innerHTML=SIGNOFF_CHECKS.map((c,i)=>
+'<div class="checkrow"><span>'+esc(c)+'</span><select id="soCheck'+i+'"><option value="">Not checked</option><option value="Done">✓ Done</option><option value="N/A">N/A</option></select></div>').join("");
+initSignaturePads();
+let gal=document.getElementById("photoGallery"),cur=document.getElementById("signoffCurrent"),hist=document.getElementById("signoffHistory");
+let reason=document.getElementById("signoffReason"),wrap=document.getElementById("supersedeWrap");
+if(!j){gal.innerHTML='<p class="small">Add a job first.</p>';cur.innerHTML="";hist.innerHTML="";return}
+let f=document.getElementById("photoFilter").value;
+let photos=(j.photos||[]).filter(p=>!f||p.stage==f);
+gal.innerHTML='<p class="small"><b>'+esc(veh(j.vehicleId).reg)+'</b> — '+(j.photos||[]).length+' photo(s) total'+(f?', showing '+photos.length+' at “'+esc(f)+'”':"")+'</p>'+
+(photos.length?'<div class="photogrid">'+photos.map(p=>
+'<figure class="photocard"><img src="'+p.data+'" alt="'+esc(p.stage+(p.caption?" — "+p.caption:""))+'" onclick="viewPhoto(\''+j.id+'\',\''+p.id+'\')">'+
+'<figcaption><b>'+esc(p.stage)+'</b>'+(p.caption?'<br>'+esc(p.caption):"")+'<br>'+esc(p.by||"")+' • '+esc(fmtTime(p.ts))+
+'<br><button class="btn warn" type="button" onclick="deletePhoto(\''+j.id+'\',\''+p.id+'\')">Delete</button></figcaption></figure>').join("")+'</div>'
+:'<p class="small">No photos yet for this job'+(f?' at this stage':"")+'. Add arrival photos before work starts — they protect everyone.</p>');
+let so=activeSignoff(j);
+reason.classList.toggle("hidden",!so);wrap.classList.toggle("hidden",!so);
+cur.innerHTML=so?signoffHtml(so,true):'<p class="small">Not signed off yet. Complete the checklist and sign below when the work is finished to standard.</p>';
+hist.innerHTML=(j.signoffs||[]).length?(j.signoffs||[]).slice().reverse().map((s,i)=>signoffHtml(s,i==0)).join(""):'<p class="small">No sign-offs yet.</p>'}
+function signoffHtml(s,current){return '<div class="signoff'+(current?" current":"")+'"><b>'+(current?"✓ Current sign-off":"Previous sign-off")+
+' — '+esc(s.techName)+'</b><div class="meta">'+esc(fmtTime(s.ts))+(s.reason?'<br>Reason for new sign-off: '+esc(s.reason):"")+
+'<br>'+s.checks.map(c=>esc(c.label)+': <b>'+esc(c.result)+'</b>').join('<br>')+
+(s.notes?'<br>Notes: '+esc(s.notes):"")+'</div>'+
+(s.signature?'<p class="small">Technician signature ('+esc(s.techName)+')</p><img class="sigimg" alt="Technician signature" src="'+s.signature+'">':"")+
+(s.customerName||s.customerSignature?'<p class="small">Customer collection signature'+(s.customerName?' — '+esc(s.customerName):"")+'</p>'+
+(s.customerSignature?'<img class="sigimg" alt="Customer signature" src="'+s.customerSignature+'">':""):"")+'</div>'}
+function viewPhoto(jobId,photoId){let j=S.jobs.find(x=>x.id==jobId);if(!j)return;
+let p=(j.photos||[]).find(x=>x.id==photoId);if(!p)return;
+photoDlgTitle.textContent=veh(j.vehicleId).reg+" — "+p.stage;
+photoDlgImg.src=p.data;
+photoDlgMeta.textContent=[p.caption,p.by,fmtTime(p.ts)].filter(Boolean).join(" • ");
+photoDlg.showModal()}
+function deletePhoto(jobId,photoId){let j=S.jobs.find(x=>x.id==jobId);if(!j)return;
+if(!confirm("Delete this photo? This cannot be undone."))return;
+let snap=JSON.stringify(S);j.photos=(j.photos||[]).filter(p=>p.id!=photoId);
+if(!saveOrRollback(snap))return;saveAndSync();render();toast("Photo deleted")}
+function shrinkImage(file){return new Promise((resolve,reject)=>{
+let img=new Image(),url=URL.createObjectURL(file);
+img.onload=()=>{try{let max=1200,scale=Math.min(1,max/Math.max(img.width,img.height)),data="";
+for(let q=0.82;q>=0.45;q-=0.12){let c=document.createElement("canvas");
+c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+c.getContext("2d").drawImage(img,0,0,c.width,c.height);data=c.toDataURL("image/jpeg",q);
+if(data.length<=650000)break;scale*=0.8}
+URL.revokeObjectURL(url);
+if(data.length>900000)reject(new Error("too large"));else resolve(data)}catch(e){URL.revokeObjectURL(url);reject(e)}};
+img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("unreadable"))};img.src=url})}
+async function jobPhotosChosen(e){let files=[...e.target.files];e.target.value="";if(!files.length)return;
+let j=photoJob();if(!j)return toast("Add a job first");
+let stage=document.getElementById("photoStage").value,
+by=document.getElementById("photoBy").value||meName(),
+caption=document.getElementById("photoCaption").value.trim();
+if(by=="Someone"&&!confirm("No name picked at the top. Add photos as “Someone”? Picking your name shows who uploaded them."))return;
+let snap=JSON.stringify(S),added=0,failed=0;
+for(let f of files){if(!/^image\//.test(f.type)){failed++;continue}
+try{let data=await shrinkImage(f);
+j.photos=j.photos||[];j.photos.push({id:uid(),ts:Date.now(),stage,caption,by,data});
+if(!save()){j.photos.pop();failed++;toast("Browser storage is full — that photo was not saved. Export a backup and delete old photos.");break}
+added++}catch(err){failed++}}
+if(added){let v=veh(j.vehicleId);
+notify("photos","📷 "+added+" photo"+(added==1?"":"s")+" added — "+v.reg,
+stage+(caption?" • "+caption:"")+" • Added by "+by+" • "+j.photos.length+" photo(s) on this job now",j.id);
+if(!save()){S=JSON.parse(snap);migrate();render();return toast("Browser storage is full — photos were not saved. Export a backup first.")}
+saveAndSync();document.getElementById("photoCaption").value=""}
+render();
+toast(added?added+" photo(s) added"+(failed?", "+failed+" could not be added":""):"No photos added — storage may be full or the file was not an image")}
+function initSignaturePads(){if(_sigReady)return;_sigReady=true;
+[["tech","techSig"],["cust","custSig"]].forEach(([key,id])=>{let c=document.getElementById(id);if(!c)return;
+let ctx=c.getContext("2d");ctx.lineWidth=3;ctx.lineCap="round";ctx.lineJoin="round";ctx.strokeStyle="#172033";
+let drawing=false,last=null;
+function pos(e){let r=c.getBoundingClientRect();return{x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height}}
+c.addEventListener("pointerdown",e=>{e.preventDefault();drawing=true;last=pos(e);c.setPointerCapture&&c.setPointerCapture(e.pointerId);
+ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(last.x+0.1,last.y+0.1);ctx.stroke();_sigInk[key]=true});
+c.addEventListener("pointermove",e=>{if(!drawing)return;e.preventDefault();let p=pos(e);
+ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p;_sigInk[key]=true});
+["pointerup","pointercancel","pointerleave"].forEach(ev=>c.addEventListener(ev,()=>{drawing=false}))})}
+function clearSignature(key){let c=document.getElementById(key=="tech"?"techSig":"custSig");if(!c)return;
+c.getContext("2d").clearRect(0,0,c.width,c.height);_sigInk[key]=false}
+function signatureData(key){if(!_sigInk[key])return "";
+let src=document.getElementById(key=="tech"?"techSig":"custSig");
+let c=document.createElement("canvas");c.width=src.width;c.height=src.height;
+let ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(src,0,0);
+return c.toDataURL("image/png")}
+function saveSignoff(){let j=photoJob();if(!j)return toast("Add a job first");
+let checks=SIGNOFF_CHECKS.map((label,i)=>({label,result:document.getElementById("soCheck"+i).value}));
+if(checks.some(c=>!c.result))return toast("Complete every checklist item — tick Done or N/A");
+let techName=document.getElementById("signoffTech").value||meName();
+if(!techName||techName=="Someone")return toast("Pick the technician signing off");
+let sig=signatureData("tech");if(!sig)return toast("Sign in the technician signature box first");
+let custName=document.getElementById("customerSigName").value.trim(),custSig=signatureData("cust");
+if(custSig&&!custName)return toast("Add the customer name for the collection signature");
+let existing=activeSignoff(j),reason=document.getElementById("signoffReason").value.trim();
+if(existing&&!reason)return toast("This job is already signed off — give a reason for a new sign-off");
+let when=document.getElementById("signoffWhen").value,ts=when?new Date(when).getTime():Date.now();
+if(isNaN(ts))ts=Date.now();
+let snap=JSON.stringify(S),prevStage=j.stage;
+let so={id:uid(),ts,techName,checks,notes:document.getElementById("signoffNotes").value.trim(),
+signature:sig,customerName:custName,customerSignature:custSig,reason:existing?reason:""};
+j.signoffs=j.signoffs||[];j.signoffs.push(so);
+let moved=false;
+if(document.getElementById("signoffMoveReady").checked&&j.stage!="Ready to collect"&&j.stage!="Collected"){j.stage="Ready to collect";moved=true}
+let v=veh(j.vehicleId);
+notify("signoff","✍️ Signed off — "+v.reg,
+"Work complete to standard, signed by "+techName+" • "+fmtTime(ts)+
+(moved?" • Moved "+prevStage+" → Ready to collect":"")+
+(custName?" • Customer collection signed by "+custName:"")+
+(so.notes?" • "+so.notes:""),j.id);
+if(!save()){S=JSON.parse(snap);migrate();render();return toast("Browser storage is full — sign-off was not saved. Export a backup and delete old photos, then sign again.")}
+saveAndSync();
+SIGNOFF_CHECKS.forEach((c,i)=>document.getElementById("soCheck"+i).value="");
+document.getElementById("signoffNotes").value="";document.getElementById("signoffReason").value="";
+document.getElementById("customerSigName").value="";clearSignature("tech");clearSignature("cust");
+let w=document.getElementById("signoffWhen");w.value="";
+render();toast("Job signed off — staff notified"+(moved?", moved to Ready to collect":""))}
+function jobSummaryText(j){let v=veh(j.vehicleId),c=cust(j.customerId),so=activeSignoff(j);
+let lines=["JOB SUMMARY — "+v.reg+" "+[v.make,v.model].filter(Boolean).join(" "),
+"Customer: "+c.name,"Stage: "+j.stage+(j.due?" • Due: "+j.due:"")+(j.claim?" • Claim: "+j.claim:""),
+j.damage?"Damage: "+j.damage:"","Photos: "+(j.photos||[]).length+
+((j.photos||[]).length?" ("+PHOTO_STAGES.map(s=>{let n=j.photos.filter(p=>p.stage==s).length;return n?s+": "+n:""}).filter(Boolean).join(", ")+")":"")];
+if(so){lines.push("","SIGNED OFF — work complete to standard","Signed by: "+so.techName+" • "+fmtTime(so.ts));
+so.checks.forEach(ch=>lines.push("• "+ch.label+": "+ch.result));
+if(so.notes)lines.push("Notes: "+so.notes);
+if(so.customerName)lines.push("Customer collection: "+so.customerName)}
+else lines.push("","Not signed off yet.");
+return lines.filter(x=>x!=="").join("\n")}
+function copyJobSummary(id){let j=id?S.jobs.find(x=>x.id==id):photoJob();if(!j)return toast("Add a job first");
+let t=jobSummaryText(j);
+if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(()=>toast("Job summary copied")).catch(()=>prompt("Copy job summary:",t));
+else prompt("Copy job summary:",t)}
+function printJobSummary(id){let j=id?S.jobs.find(x=>x.id==id):photoJob();if(!j)return toast("Add a job first");
+let w=window.open("","_blank");if(!w)return toast("Pop-ups blocked — use Copy job summary instead");
+let v=veh(j.vehicleId),so=activeSignoff(j);
+w.document.write("<title>Job summary "+esc(v.reg)+"</title><style>body{font:16px system-ui;margin:24px;color:#172033}"+
+".reg{background:#fde68a;border:1px solid #92400e;border-radius:6px;padding:2px 8px;font-weight:800}"+
+".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}figure{margin:0}"+
+"img.ph{width:100%;border-radius:8px}img.sig{max-width:420px;width:100%;border:1px solid #cbd5e1;border-radius:8px}"+
+"figcaption{font-size:13px;color:#475569}</style>"+
+"<h1><span class='reg'>"+esc(v.reg)+"</span> "+esc([v.make,v.model].filter(Boolean).join(" "))+"</h1>"+
+"<pre style='white-space:pre-wrap;font:inherit'>"+esc(jobSummaryText(j))+"</pre>"+
+((j.photos||[]).length?"<h2>Photos ("+j.photos.length+")</h2><div class='grid'>"+
+j.photos.map(p=>"<figure><img class='ph' src='"+p.data+"'><figcaption><b>"+esc(p.stage)+"</b>"+
+(p.caption?"<br>"+esc(p.caption):"")+"<br>"+esc(p.by||"")+" • "+esc(fmtTime(p.ts))+"</figcaption></figure>").join("")+"</div>":"")+
+(so?"<h2>Signatures</h2><p>Technician: "+esc(so.techName)+"</p><img class='sig' src='"+so.signature+"'>"+
+(so.customerSignature?"<p>Customer collection: "+esc(so.customerName)+"</p><img class='sig' src='"+so.customerSignature+"'>":""):""));
+w.document.close();w.focus();setTimeout(()=>w.print(),350)}
+
 /* ---- Updates ---- */
 function renderUpdates(){let box=document.getElementById("updatesList");if(!box)return;
 let f=document.getElementById("updatesFilter").value;
 let list=S.updates.filter(u=>!f||(f=="unread"?!u.seenBy.includes(S.currentUserId):u.type==f));
 box.innerHTML=list.map(u=>{let seen=S.currentUserId&&u.seenBy.includes(S.currentUserId);
 let names=u.seenBy.map(id=>{let t=tech(id);return t?t.name:""}).filter(Boolean);
-return '<div class="update '+(seen?"":"unread")+'"><b>'+(u.type=="parts"?"🧰":u.type=="paint"?"🎨":"🔔")+" "+esc(u.title)+'</b>'+
+return '<div class="update '+(seen?"":"unread")+'"><b>'+(u.type=="parts"?"🧰":u.type=="paint"?"🎨":u.type=="photos"?"📷":u.type=="signoff"?"✍️":"🔔")+" "+esc(u.title)+'</b>'+
 '<div class="meta">'+esc(u.body)+'</div><div class="meta">'+esc(u.by||"")+" • "+fmtTime(u.ts)+
 " • Seen by: "+(names.length?esc(names.join(", ")):"nobody yet")+'</div>'+
 '<div class="toolbar" style="margin-top:8px">'+(seen?'<span class="pill ok">✓ Seen by you</span>':
