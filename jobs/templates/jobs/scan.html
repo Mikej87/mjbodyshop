@@ -1,0 +1,202 @@
+{% extends "jobs/base.html" %}
+{% block title %}Scan QR / barcode · MJBodyshop{% endblock %}
+{% block content %}
+<div class="toolbar"><h1>📷 Scan QR / barcode</h1></div>
+<p class="muted">Scan a vehicle VIN plate, door-shut sticker, parts label or an
+MJBodyshop job label. MJBodyshop reads the VIN, registration, colour code or
+part number and shows you what it found — nothing is saved or overwritten
+until you choose an action. Camera scanning needs camera permission and a
+browser with barcode detection (Chrome/Android works best); photo upload and
+typing the code always work as a fallback. Not every car has a readable
+code, and some stickers are plain text.</p>
+
+<section class="panel">
+  <h2>1. Scan or enter the code</h2>
+  <p>
+    <button type="button" id="startCamera">📷 Start camera scan</button>
+    <button type="button" class="button secondary" id="stopCamera" hidden>Stop camera</button>
+  </p>
+  <video id="scanVideo" playsinline muted hidden
+         style="width:100%;max-width:520px;border-radius:.7rem;background:#000"></video>
+  <p id="scanStatus" class="muted" role="status"></p>
+  <p><label>…or upload a photo of the code<br>
+    <input type="file" id="scanPhoto" accept="image/*" capture="environment"></label></p>
+  <form method="post">
+    {% csrf_token %}
+    <p><label>Code (scanned, pasted or typed)
+      <textarea name="code" id="scanCode" rows="4"
+        placeholder="e.g. MJBODYSHOP:JOB:12, a 17-character VIN, AB12 CDE, or Part no: 5K0-807-217">{{ parsed.raw }}</textarea></label></p>
+    <p><button type="submit">Read this code</button></p>
+  </form>
+</section>
+
+{% if parsed.raw %}
+<section class="panel" style="margin-top:1rem">
+  <h2>2. What MJBodyshop found</h2>
+  <table>
+    {% if parsed.job_id %}<tr><th>MJBodyshop job</th><td>#{{ parsed.job_id }}</td></tr>{% endif %}
+    {% if parsed.vin %}<tr><th>VIN</th><td>{{ parsed.vin }}</td></tr>{% endif %}
+    {% if parsed.registration %}<tr><th>Registration</th><td class="reg">{{ parsed.registration }}</td></tr>{% endif %}
+    {% if parsed.colour_code %}<tr><th>Colour code</th><td>{{ parsed.colour_code }}</td></tr>{% endif %}
+    {% if parsed.part_number %}<tr><th>Part number</th><td>{{ parsed.part_number }}</td></tr>{% endif %}
+    {% if parsed.url %}<tr><th>Link</th><td><a href="{{ parsed.url }}" target="_blank" rel="noopener">{{ parsed.url }} ↗</a></td></tr>{% endif %}
+    {% if not parsed.job_id and not parsed.vin and not parsed.registration and not parsed.colour_code and not parsed.part_number and not parsed.url %}
+    <tr><th>Text</th><td>{{ parsed.raw }}<br><span class="muted">No VIN, registration, colour code or part number recognised — check the code, or type the details into a job manually.</span></td></tr>
+    {% endif %}
+  </table>
+
+  {% if matched_jobs %}
+  <h3>Matching job{% if matched_jobs|length > 1 %}s{% endif %}</h3>
+  {% for job in matched_jobs %}
+  <p><span class="reg">{{ job.vehicle.registration }}</span>
+     {{ job.vehicle.make }} {{ job.vehicle.model }} · {{ job.customer.name }} ·
+     <span class="badge">{{ job.get_status_display }}</span>
+     <a class="button" href="{{ job.get_absolute_url }}">Open job #{{ job.pk }}</a></p>
+  {% endfor %}
+  {% elif matched_vehicle %}
+  <p>This vehicle is in MJBodyshop ({{ matched_vehicle }} — {{ matched_vehicle.customer.name }})
+     but has no job yet.
+     <a class="button" href="{% url 'jobs:create' %}?customer={{ matched_vehicle.customer_id }}&amp;vehicle={{ matched_vehicle.pk }}">Create job for it</a></p>
+  {% elif parsed.vin or parsed.registration %}
+  <p>No matching vehicle yet.
+     <a class="button" href="{% url 'jobs:vehicle_create' %}?registration={{ parsed.registration|urlencode }}&amp;vin={{ parsed.vin|urlencode }}&amp;colour_code={{ parsed.colour_code|urlencode }}">Add vehicle with these details</a>
+     <span class="muted">(then add the customer/job — check the details first)</span></p>
+  {% endif %}
+
+  {% if parsed.part_number or parsed.colour_code or parsed.vin %}
+  <h3>Save to a job</h3>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="code" value="{{ parsed.raw }}">
+    <p><label>Job
+      <select name="job_id">
+        {% for job in matched_jobs %}<option value="{{ job.pk }}">★ Job #{{ job.pk }} — {{ job.vehicle.registration }} (match)</option>{% endfor %}
+        {% for job in open_jobs %}<option value="{{ job.pk }}">Job #{{ job.pk }} — {{ job.vehicle.registration }} {{ job.vehicle.make }} {{ job.vehicle.model }} ({{ job.get_status_display }})</option>{% endfor %}
+      </select></label></p>
+    {% if parsed.part_number %}
+    <p><label>Part name (for the parts order / database)
+      <input name="part_name" placeholder="e.g. Front bumper cover"></label></p>
+    <p><button type="submit" name="action" value="add_part">
+      Send {{ parsed.part_number }} to Parts as “check first” + learn it</button></p>
+    {% endif %}
+    {% if parsed.colour_code %}
+    <p><button type="submit" name="action" value="save_colour">
+      Save colour code {{ parsed.colour_code }} to this job’s paint info</button>
+      <span class="muted">Replaces the saved colour code; paint gets a pop note.</span></p>
+    {% endif %}
+    {% if parsed.vin %}
+    <p><button type="submit" name="action" value="save_vin">
+      Save VIN {{ parsed.vin }} to this job’s vehicle</button></p>
+    {% endif %}
+  </form>
+  {% endif %}
+
+  {% if parsed.part_number %}
+  <h3>…or just learn the part number</h3>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="code" value="{{ parsed.raw }}">
+    <p><label>Make <input name="make" placeholder="e.g. Ford"></label>
+       <label>Model <input name="model" placeholder="e.g. Focus"></label>
+       <label>Part name <input name="part_name" placeholder="e.g. Front bumper cover"></label></p>
+    <p><button type="submit" name="action" value="add_part_database">
+      Save {{ parsed.part_number }} to our parts database</button></p>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<script>
+(function () {
+  var status = document.getElementById("scanStatus");
+  var video = document.getElementById("scanVideo");
+  var codeBox = document.getElementById("scanCode");
+  var stream = null, timer = null, detector = null;
+
+  function say(msg) { status.textContent = msg; }
+  function supported() { return "BarcodeDetector" in window; }
+
+  async function makeDetector() {
+    var wanted = ["qr_code", "code_128", "code_39", "code_93", "ean_13",
+                  "ean_8", "upc_a", "upc_e", "data_matrix", "pdf417", "itf"];
+    var formats = wanted;
+    try {
+      var available = await BarcodeDetector.getSupportedFormats();
+      formats = wanted.filter(function (f) { return available.indexOf(f) >= 0; });
+    } catch (e) { /* use wanted list */ }
+    return new BarcodeDetector({ formats: formats.length ? formats : undefined });
+  }
+
+  function gotCode(text) {
+    stopCamera();
+    codeBox.value = text;
+    say("Code read — checking it…");
+    codeBox.form.submit();
+  }
+
+  async function startCamera() {
+    if (!supported()) {
+      say("This browser can't scan with the camera. Upload a photo of the code, or type/paste it below.");
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      say("No camera available here. Upload a photo of the code, or type/paste it below.");
+      return;
+    }
+    try {
+      detector = await makeDetector();
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }, audio: false });
+    } catch (e) {
+      say("Camera permission was refused or no camera was found. Upload a photo, or type/paste the code below.");
+      return;
+    }
+    video.srcObject = stream;
+    video.hidden = false;
+    document.getElementById("stopCamera").hidden = false;
+    await video.play();
+    say("Point the camera at the QR code or barcode…");
+    timer = setInterval(async function () {
+      try {
+        var codes = await detector.detect(video);
+        if (codes.length && codes[0].rawValue) { gotCode(codes[0].rawValue); }
+      } catch (e) { /* keep trying */ }
+    }, 350);
+  }
+
+  function stopCamera() {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    video.hidden = true;
+    document.getElementById("stopCamera").hidden = true;
+  }
+
+  document.getElementById("startCamera").addEventListener("click", startCamera);
+  document.getElementById("stopCamera").addEventListener("click", function () {
+    stopCamera(); say("Camera stopped.");
+  });
+
+  document.getElementById("scanPhoto").addEventListener("change", async function (event) {
+    var file = event.target.files[0];
+    if (!file) { return; }
+    if (!supported()) {
+      say("This browser can't read codes from photos. Type/paste the code below instead.");
+      return;
+    }
+    try {
+      detector = detector || await makeDetector();
+      var bitmap = await createImageBitmap(file);
+      var codes = await detector.detect(bitmap);
+      if (codes.length && codes[0].rawValue) { gotCode(codes[0].rawValue); }
+      else { say("No code found in that photo — try closer, straighter, with less glare, or type the code below."); }
+    } catch (e) {
+      say("Couldn't read that photo. Type/paste the code below instead.");
+    }
+  });
+
+  if (!supported()) {
+    say("Camera/photo scanning isn't supported in this browser — typing or pasting the code below still works.");
+  }
+})();
+</script>
+{% endblock %}

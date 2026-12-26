@@ -11,6 +11,7 @@ from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 
 from .damage import predict
+from .scan import job_qr_payload, parse_scan
 from .forms import (
     CataloguePartForm, CustomerForm, DamageForm, JobPhotoForm, PaintInfoForm,
     PartsDatabaseEntryForm, PartsLineForm, PopNoteForm, RepairJobForm, SignOffForm,
@@ -25,6 +26,13 @@ from .models import (
 
 def job_queryset():
     return RepairJob.objects.select_related("customer", "vehicle", "technician")
+
+
+def job_qr_svg(job, scale=5):
+    """Inline SVG QR label code for a job (segno: pure Python, no deps)."""
+    import segno
+
+    return segno.make(job_qr_payload(job), error="m").svg_inline(scale=scale)
 
 
 def notify(user, title, body="", job=None, department="all"):
@@ -140,7 +148,8 @@ class JobDetailView(LoginRequiredMixin, DetailView):
                                "colour_name": job.vehicle.colour})
         c.update(paint=paint, catalogue_links=catalogue_links(job),
                  parts_suggestions=PartsDatabaseEntry.suggestions_for(job.vehicle)[:10],
-                 current_signoff=job.signoffs.filter(is_current=True).first())
+                 current_signoff=job.signoffs.filter(is_current=True).first(),
+                 job_qr_svg=job_qr_svg(job), job_qr_payload=job_qr_payload(job))
         return c
 
 
@@ -151,6 +160,14 @@ class JobCreateView(LoginRequiredMixin, CreateView):
 
     def get_context_data(self, **kwargs):
         c = super().get_context_data(**kwargs); c["title"] = "Add repair job"; return c
+
+    def get_initial(self):
+        initial = super().get_initial()
+        for field in ("customer", "vehicle"):
+            value = self.request.GET.get(field, "")
+            if value.isdigit():
+                initial[field] = int(value)
+        return initial
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -183,6 +200,15 @@ def _simple_create(model, form_class, title):
 
         def get_context_data(self, **kwargs):
             c = super().get_context_data(**kwargs); c["title"] = title; return c
+
+        def get_initial(self):
+            # Prefill from a scan (e.g. /vehicles/new/?registration=..&vin=..).
+            initial = super().get_initial()
+            fields = {f.name for f in model._meta.fields}
+            for key, value in self.request.GET.items():
+                if key in fields and value:
+                    initial[key] = int(value) if value.isdigit() and key.endswith("_id") else value
+            return initial
     View.model, View.form_class = model, form_class
     return View
 
@@ -594,3 +620,127 @@ def pop_note_seen(request, pk):
     note = get_object_or_404(PopNote, pk=pk)
     note.seen_by.add(request.user)
     return redirect(request.POST.get("next") or "jobs:pop_notes")
+
+
+@login_required
+def job_label(request, pk):
+    """Print-friendly QR label for a job (windscreen / job card)."""
+    job = get_object_or_404(job_queryset(), pk=pk)
+    return render(request, "jobs/job_label.html", {
+        "job": job, "job_qr_svg": job_qr_svg(job, scale=8),
+        "job_qr_payload": job_qr_payload(job),
+    })
+
+
+def _scan_matches(parsed):
+    """Jobs/vehicles matching a parsed scan, by job code, VIN or reg."""
+    jobs = job_queryset()
+    matched_jobs, matched_vehicle = [], None
+    if parsed["job_id"]:
+        matched_jobs = list(jobs.filter(pk=parsed["job_id"]))
+    if not matched_jobs and (parsed["vin"] or parsed["registration"]):
+        vehicle_q = Q()
+        if parsed["vin"]:
+            vehicle_q |= Q(vin__iexact=parsed["vin"])
+        if parsed["registration"]:
+            vehicle_q |= Q(registration__iexact=parsed["registration"])
+        matched_vehicle = (Vehicle.objects.select_related("customer")
+                           .filter(vehicle_q).first())
+        if matched_vehicle is not None:
+            matched_jobs = list(
+                jobs.filter(vehicle=matched_vehicle)
+                .order_by("-created_at")[:5])
+    elif matched_jobs:
+        matched_vehicle = matched_jobs[0].vehicle
+    return matched_jobs, matched_vehicle
+
+
+@login_required
+def scan_code(request):
+    """Scan a vehicle/part QR or barcode and choose what to do with it.
+
+    Camera scanning (BarcodeDetector) and photo decode happen in the
+    browser and fill the code box; parsing and every save happen here,
+    only after staff pick an action. Nothing is auto-overwritten.
+    """
+    parsed = parse_scan(request.POST.get("code", "") or request.GET.get("code", ""))
+    if request.method == "POST" and request.POST.get("action"):
+        return _scan_action(request, parsed)
+    matched_jobs, matched_vehicle = _scan_matches(parsed) if parsed["raw"] else ([], None)
+    open_jobs = (job_queryset().filter(status__in=RepairJob.OPEN_STATUSES)
+                 .order_by("vehicle__registration")[:100])
+    return render(request, "jobs/scan.html", {
+        "parsed": parsed, "matched_jobs": matched_jobs,
+        "matched_vehicle": matched_vehicle, "open_jobs": open_jobs,
+    })
+
+
+def _scan_action(request, parsed):
+    action = request.POST.get("action", "")
+    job = None
+    if request.POST.get("job_id", "").isdigit():
+        job = get_object_or_404(job_queryset(), pk=int(request.POST["job_id"]))
+
+    if action == "open_job" and job is not None:
+        return redirect(job.get_absolute_url())
+
+    if action == "add_part" and job is not None and parsed["part_number"]:
+        part_name = request.POST.get("part_name", "").strip() or parsed["part_number"]
+        entry = PartsDatabaseEntry.record_confirmed(
+            vehicle=job.vehicle, part_name=part_name,
+            part_number=parsed["part_number"],
+            source=PartsDatabaseEntry.Source.PART_ITSELF,
+            notes="Scanned from a label in MJBodyshop.", user=request.user)
+        create_parts_order(request.user, job, [{
+            "part_name": part_name, "part_number": parsed["part_number"],
+            "quantity": 1, "status": PartsOrderLine.Status.CHECK_FIRST,
+            "notes": "Scanned from a label — confirm against the VIN before ordering.",
+            "database_entry": entry}], "QR/barcode scan")
+        messages.success(
+            request,
+            f"{parsed['part_number']} sent to Parts as “check first” for "
+            f"{job.vehicle.registration} and learned into our parts database.")
+        return redirect(job.get_absolute_url())
+
+    if action == "add_part_database" and parsed["part_number"]:
+        entry = PartsDatabaseEntry.record_confirmed(
+            make=request.POST.get("make", ""), model=request.POST.get("model", ""),
+            part_name=request.POST.get("part_name", "").strip() or parsed["part_number"],
+            part_number=parsed["part_number"],
+            source=PartsDatabaseEntry.Source.PART_ITSELF,
+            notes="Scanned from a label in MJBodyshop.", user=request.user)
+        messages.success(
+            request,
+            f"{entry.part_number} saved to our parts database "
+            f"(confirmed {entry.times_confirmed}×).")
+        return redirect("jobs:parts_database")
+
+    if action == "save_colour" and job is not None and parsed["colour_code"]:
+        paint, _ = PaintInfo.objects.get_or_create(job=job)
+        old = paint.colour_code or job.vehicle.colour_code
+        paint.colour_code = parsed["colour_code"]
+        paint.save(update_fields=["colour_code", "updated_at"])
+        job.vehicle.colour_code = parsed["colour_code"]
+        job.vehicle.save(update_fields=["colour_code"])
+        notify(request.user, f"Colour code scanned — {job.vehicle.registration}",
+               f"Colour code {parsed['colour_code']}"
+               + (f" (was {old})" if old and old != parsed["colour_code"] else ""),
+               job=job, department="paint")
+        messages.success(
+            request,
+            f"Colour code {parsed['colour_code']} saved to "
+            f"{job.vehicle.registration} — pop note sent to paint.")
+        return redirect(job.get_absolute_url())
+
+    if action == "save_vin" and job is not None and parsed["vin"]:
+        old = job.vehicle.vin
+        job.vehicle.vin = parsed["vin"]
+        job.vehicle.save(update_fields=["vin"])
+        messages.success(
+            request,
+            f"VIN {parsed['vin']} saved to {job.vehicle.registration}"
+            + (f" (was {old})." if old and old != parsed["vin"] else "."))
+        return redirect(job.get_absolute_url())
+
+    messages.error(request, "Nothing saved — pick a job and an action for this scan.")
+    return redirect("jobs:scan")

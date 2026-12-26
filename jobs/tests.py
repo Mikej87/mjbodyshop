@@ -447,3 +447,132 @@ class PartsDatabaseTests(TestCase):
         self.assertTrue(PartsDatabaseEntry.objects.filter(pk=entry.pk).exists())
         self.client.post(delete_url)
         self.assertFalse(PartsDatabaseEntry.objects.filter(pk=entry.pk).exists())
+
+
+from .models import PaintInfo as _PaintInfo
+from .scan import job_qr_payload, parse_scan
+
+
+class ScanParserTests(TestCase):
+    def test_job_code_and_url(self):
+        self.assertEqual(parse_scan("MJBODYSHOP:JOB:42")["job_id"], 42)
+        self.assertEqual(parse_scan("MJBODYSHOP:JOB:42\nReg: AB12CDE")["kind"], "job")
+        self.assertEqual(
+            parse_scan("https://example.test/jobs/7/")["job_id"], 7)
+
+    def test_vin_labelled_and_bare(self):
+        vin = "WF0AXXWPMA1234567"
+        self.assertEqual(len(vin), 17)
+        self.assertEqual(parse_scan(f"VIN: {vin}")["vin"], vin)
+        self.assertEqual(parse_scan(vin.lower())["vin"], vin.upper())
+        self.assertEqual(parse_scan(vin)["kind"], "vin")
+
+    def test_registration_formats(self):
+        self.assertEqual(parse_scan("AB12 CDE")["registration"], "AB12CDE")
+        self.assertEqual(parse_scan("Reg: XY99ZZZ")["registration"], "XY99ZZZ")
+
+    def test_colour_and_part_labels(self):
+        parsed = parse_scan("Colour code: FWHA\nPart no: 5K0-807-217")
+        self.assertEqual(parsed["colour_code"], "FWHA")
+        self.assertEqual(parsed["part_number"], "5K0-807-217")
+
+    def test_bare_part_number_and_url(self):
+        self.assertEqual(parse_scan("5K0-807-217")["kind"], "part")
+        parsed = parse_scan("https://manufacturer.example/parts/abc")
+        self.assertEqual(parsed["kind"], "url")
+        self.assertTrue(parsed["url"].startswith("https://"))
+
+    def test_door_shut_sticker_text(self):
+        parsed = parse_scan(
+            "VIN WF0AXXWPMA1234567\nPaint code: MOONDUST\nReg AB12CDE")
+        self.assertEqual(parsed["vin"], "WF0AXXWPMA1234567")
+        self.assertEqual(parsed["colour_code"], "MOONDUST")
+        self.assertEqual(parsed["registration"], "AB12CDE")
+
+
+class ScanViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("scanner", password="<redacted>")
+        self.customer = Customer.objects.create(name="Alex Example")
+        self.vehicle = Vehicle.objects.create(
+            customer=self.customer, registration="AB12CDE", make="Ford",
+            model="Focus", year=2019, vin="WF0AXXWPMA1234567")
+        self.job = RepairJob.objects.create(
+            customer=self.customer, vehicle=self.vehicle)
+
+    def test_scan_and_label_login_required(self):
+        for name, kwargs in [("jobs:scan", {}),
+                             ("jobs:job_label", {"pk": self.job.pk})]:
+            response = self.client.get(reverse(name, kwargs=kwargs))
+            self.assertEqual(response.status_code, 302, name)
+            self.assertIn("/login/", response.url)
+
+    def test_job_label_and_detail_show_qr(self):
+        self.client.force_login(self.user)
+        label = self.client.get(reverse("jobs:job_label", kwargs={"pk": self.job.pk}))
+        self.assertEqual(label.status_code, 200)
+        self.assertContains(label, "<svg")
+        self.assertContains(label, f"MJBODYSHOP:JOB:{self.job.pk}")
+        self.assertContains(label, "AB12CDE")
+        detail = self.client.get(self.job.get_absolute_url())
+        self.assertContains(detail, "<svg")
+        self.assertContains(
+            detail, reverse("jobs:job_label", kwargs={"pk": self.job.pk}))
+        self.assertIn(f"MJBODYSHOP:JOB:{self.job.pk}", job_qr_payload(self.job))
+
+    def test_scan_job_code_matches_job(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("jobs:scan"), {"code": f"MJBODYSHOP:JOB:{self.job.pk}"})
+        self.assertContains(response, "Open job")
+        self.assertEqual([j.pk for j in response.context["matched_jobs"]],
+                         [self.job.pk])
+
+    def test_scan_vin_and_reg_match_job(self):
+        self.client.force_login(self.user)
+        for code in ["WF0AXXWPMA1234567", "AB12 CDE"]:
+            response = self.client.post(reverse("jobs:scan"), {"code": code})
+            self.assertEqual(
+                [j.pk for j in response.context["matched_jobs"]],
+                [self.job.pk], code)
+
+    def test_scan_unknown_vehicle_offers_prefilled_create(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("jobs:scan"), {"code": "VIN: ZFA31200001234567"})
+        self.assertContains(response, "Add vehicle with these details")
+        self.assertContains(response, "vin=ZFA31200001234567")
+        form = self.client.get(
+            reverse("jobs:vehicle_create"),
+            {"registration": "XY99ZZZ", "vin": "ZFA31200001234567",
+             "colour_code": "FWHA"})
+        self.assertContains(form, "XY99ZZZ")
+        self.assertContains(form, "ZFA31200001234567")
+
+    def test_scan_add_part_to_job_learns(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("jobs:scan"), {
+            "code": "Part no: 5K0-807-217", "action": "add_part",
+            "job_id": self.job.pk, "part_name": "Front bumper cover"})
+        self.assertRedirects(response, self.job.get_absolute_url())
+        line = PartsOrderLine.objects.get()
+        self.assertEqual(line.part_number, "5K0-807-217")
+        self.assertEqual(line.status, "check_first")
+        entry = PartsDatabaseEntry.objects.get()
+        self.assertEqual(entry.source, "part_itself")
+        self.assertEqual(entry.make, "Ford")
+
+    def test_scan_save_colour_code(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("jobs:scan"), {
+            "code": "Colour code: FWHA", "action": "save_colour",
+            "job_id": self.job.pk})
+        self.assertRedirects(response, self.job.get_absolute_url())
+        self.assertEqual(_PaintInfo.objects.get(job=self.job).colour_code, "FWHA")
+        self.vehicle.refresh_from_db()
+        self.assertEqual(self.vehicle.colour_code, "FWHA")
+
+    def test_scan_nothing_saved_without_action(self):
+        self.client.force_login(self.user)
+        self.client.post(reverse("jobs:scan"), {"code": "Colour code: FWHA"})
+        self.assertFalse(_PaintInfo.objects.filter(colour_code="FWHA").exists())

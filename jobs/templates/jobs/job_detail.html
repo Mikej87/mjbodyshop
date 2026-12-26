@@ -9,6 +9,7 @@
   <a class="button secondary" href="{% url 'jobs:spray_glasses' job.pk %}">👓 Spray Glasses</a>
   <a class="button secondary" href="{% url 'jobs:photo_add' job.pk %}">Add photo</a>
   <a class="button secondary" href="{% url 'jobs:sign_off' job.pk %}">Sign off</a>
+  <a class="button secondary" href="{% url 'jobs:job_label' job.pk %}">🏷️ QR label</a>
   <a class="button" href="{% url 'jobs:update' job.pk %}">Edit job</a>
 </div>
 
@@ -52,6 +53,14 @@
   {% empty %}<p class="muted">No exact catalogue parts saved yet.</p>{% endfor %}
 </section>
 </div>
+
+<section class="panel" style="margin-top:1rem">
+  <h2>🏷️ Job QR label</h2>
+  <div>{{ job_qr_svg|safe }}</div>
+  <p class="muted">Scan this in MJBodyshop’s <a href="{% url 'jobs:scan' %}">Scan page</a>
+  to jump straight to this job.
+  <a class="button secondary" href="{% url 'jobs:job_label' job.pk %}">Print label</a></p>
+</section>
 
 {% include "jobs/parts_suggestions.html" %}
 

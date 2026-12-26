@@ -61,6 +61,22 @@ the phone-friendly versions are the in-chat preview and `body-shop-app.html`.
   unlocks basecoat. Honest limit: this is the software model of what the
   painter would see; real glasses need a camera/sensors and testing in a
   booth before they can track real coverage.
+- **QR / barcode scanning** 📷 — the Scan page reads vehicle VIN plates,
+  door-shut stickers and parts labels with the phone camera
+  (BarcodeDetector where the browser supports it — Chrome/Android works
+  best), a photo upload, or typing/pasting the code. It recognises VINs,
+  registrations, colour codes, part numbers and links, opens the matching
+  job by VIN/reg, and — only when staff choose — sends a scanned part
+  number to Parts as "check first" (learning it into our parts database),
+  saves a colour code to the job's paint info, or prefills a new vehicle.
+  Nothing is saved or overwritten automatically. Every job also has a
+  printable **QR label** (windscreen/job card); scanning it in the Scan
+  page jumps straight to that job. Honest limits: not every car has a
+  readable code, some stickers are plain text, and camera scanning needs
+  camera permission (and HTTPS or localhost in most browsers). QR labels
+  are generated with `segno`, a small pure-Python package with no
+  dependencies of its own — the one added requirement, because reliable
+  QR generation is essential for the labels.
 - **Photos per job** — technicians upload arrival/strip/repair/paint/quality
   check/complete photos with captions; stored on the server, visible to all.
 - **Sign-off signature** — quality checklist, then the technician signs on
@@ -115,6 +131,8 @@ python manage.py test
   (`PartsDatabaseEntry` — learned from confirmed parts), paint info, photos,
   sign-offs, pop notes
 - `jobs/damage.py` — damage-to-parts prediction rules
+- `jobs/scan.py` — QR/barcode scan parsing (job codes, VIN, registration,
+  colour code, part number) and job QR label payloads
 - `jobs/views.py`, `jobs/templates/` — board, job detail, damage checker,
   parts queue, parts database + suggestions, paint, Spray Glasses HUD +
   dent detector
