@@ -1,0 +1,284 @@
+{% extends "jobs/base.html" %}
+{% block title %}Spray Glasses{% if job %} · Job {{ job.pk }}{% endif %} · MJBodyshop{% endblock %}
+{% block content %}
+<style>
+  .sg-wrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:1rem;align-items:start}
+  @media(max-width:900px){.sg-wrap{grid-template-columns:1fr}}
+  .sg-stage{position:relative;background:linear-gradient(180deg,#20344d,#101c2c);border-radius:1rem;padding:.8rem;color:#eaf6ff}
+  .sg-panelbox{position:relative;border-radius:.8rem;overflow:hidden;background:#39424d}
+  .sg-panelbox canvas{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}
+  .sg-hud{position:absolute;inset:.5rem .5rem auto .5rem;display:flex;justify-content:space-between;gap:.5rem;pointer-events:none;flex-wrap:wrap}
+  .sg-chip{background:rgba(5,18,32,.78);border:1px solid rgba(83,230,212,.55);border-radius:.6rem;padding:.35rem .6rem;font-size:.85rem}
+  .sg-chip b{color:#53e6d4;font-size:1.05rem}
+  .sg-controls{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem}
+  .sg-controls button[aria-pressed="true"]{background:#0e7490}
+  .sg-sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.8rem;margin-top:.7rem}
+  .sg-sliders label{font-size:.9rem}
+  .sg-sliders input{padding:0}
+  .sg-coach{font-size:1rem;line-height:1.5}
+  .sg-coach.warn{border-left:5px solid #f59e0b;padding-left:.7rem}
+  .sg-coach.good{border-left:5px solid #22c55e;padding-left:.7rem}
+  .sg-dent{position:absolute;transform:translate(-50%,-50%);border:2px solid #ffb648;background:rgba(255,182,72,.14);
+    border-radius:50%;padding:0;display:none}
+  .sg-stage.scanned .sg-dent{display:block}
+  .sg-dent span{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);white-space:nowrap;
+    background:rgba(5,18,32,.92);color:#ffd9a0;border-radius:.4rem;padding:.1rem .4rem;font-size:.72rem}
+  .sg-dent.selected{outline:2px solid #53e6d4;outline-offset:2px}
+  .sg-dent.repaired{border-color:#5ee38d;background:rgba(94,227,141,.15)}
+  .sg-dent.repaired span{color:#d6ffe2}
+  .sg-stripes{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;
+    background:repeating-linear-gradient(100deg,rgba(255,255,255,.35) 0 14px,rgba(0,0,0,.25) 14px 28px)}
+  .sg-stage.scanned .sg-stripes{opacity:.55}
+  .sg-dentlist{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.5rem}
+  .sg-dentlist button{width:100%;text-align:left;background:white;color:var(--ink);border:1px solid var(--line)}
+  .sg-dentlist button.selected{border-color:#0e7490;background:#ecfeff}
+  .sg-dentlist button.repaired{opacity:.65}
+</style>
+
+<div class="toolbar">
+  <h1>👓 Spray Glasses{% if job %} — <span class="reg">{{ job.vehicle.registration }}</span>{% endif %}</h1>
+  {% if job %}<a class="button secondary" href="{{ job.get_absolute_url }}">Back to job</a>
+  <a class="button secondary" href="{% url 'jobs:paint_edit' job.pk %}">Paint / MIXIT</a>{% endif %}
+</div>
+
+<p class="note"><strong>Software model:</strong> this is what the painter would see through the
+smart glasses — Michael's idea, built into MJBodyshop so the job's colour, variant and blend
+info reach the painter hands-free. Real glasses still need a camera/sensors and testing in a
+booth before they can track real coverage.</p>
+
+<section class="panel" style="margin-bottom:1rem">
+  <h2>{% if is_demo_paint %}Demo job{% else %}Job paint info{% endif %}</h2>
+  <p>
+    {% if job %}<span class="reg">{{ job.vehicle.registration }}</span> — {{ job.vehicle.make }} {{ job.vehicle.model }}
+    · {{ job.customer.name }} · {{ job.get_status_display }}<br>{% endif %}
+    Colour: <strong>{{ paint_values.colour_name|default:"—" }}</strong>
+    (code <strong>{{ paint_values.colour_code|default:"—" }}</strong>{% if paint_values.finish %}, {{ paint_values.finish }}{% endif %})<br>
+    Sikkens Autowave 2.0 variant: {{ paint_values.sikkens_variant|default:"—" }}<br>
+    MIXIT formula: {{ paint_values.mixit_formula|default:"—" }} · Variant in MIXIT: {{ paint_values.mixit_variant|default:"—" }}
+    {% if paint and paint.mixit_checked_date %}· Checked {{ paint.mixit_checked_date|date:"d M Y" }} {{ paint.mixit_checked_by }}{% endif %}<br>
+    Blend: {{ paint_values.blend_panels|default:"—" }}
+    {% if paint %}<br>Spray-out: {{ paint.get_spray_out_status_display }}{% endif %}
+  </p>
+  {% if is_demo_paint %}<p class="muted">Demo paint shown because this job has no colour/variant saved yet —
+  add it under Paint / MIXIT and the glasses will show the real thing.</p>{% endif %}
+  <p><a class="button secondary" href="https://app.mixitcloud.com" target="_blank" rel="noopener">Open MIXIT ↗</a></p>
+</section>
+
+<div class="sg-wrap">
+  <section class="sg-stage" id="sgStage" aria-label="Painter's eye view">
+    <div class="sg-panelbox" id="sgPanelBox">
+      <canvas id="sgCanvas" width="720" height="430" aria-label="Masked car door in primer. Hold and move to spray."></canvas>
+      <div class="sg-stripes" aria-hidden="true"></div>
+      <button type="button" class="sg-dent" data-dent="0" style="left:61%;top:35%;width:13%;height:19%"
+        aria-label="Dent 1: shallow ding, 38 millimetres, paintless dent repair"><span>D1 · 38 mm · 0.7 deep</span></button>
+      <button type="button" class="sg-dent" data-dent="1" style="left:33%;top:59%;width:24%;height:15%"
+        aria-label="Dent 2: crease mid-door, 120 millimetres, filler and re-prime"><span>D2 · crease 120 mm · 1.6 deep</span></button>
+      <button type="button" class="sg-dent" data-dent="2" style="left:82%;top:79%;width:9%;height:13%"
+        aria-label="Dent 3: small ding, 18 millimetres, paintless dent repair"><span>D3 · 18 mm · 0.5 deep</span></button>
+      <div class="sg-hud">
+        <span class="sg-chip">● <span id="sgMode">LIVE COVERAGE</span></span>
+        <span class="sg-chip">Coverage <b id="sgCoverage">0%</b></span>
+        <span class="sg-chip"><span id="sgCoatLabel">Basecoat</span> film <b id="sgFilm">0 µm</b></span>
+        <span class="sg-chip" id="sgDentHud">Dents: not scanned</span>
+      </div>
+    </div>
+
+    <div class="sg-controls">
+      <button type="button" id="sgDentBtn" aria-pressed="false">◎ Dent scan</button>
+      <button type="button" id="sgAuto">▶ Watch a coat go on</button>
+      <button type="button" id="sgCoatBase" aria-pressed="true">Basecoat</button>
+      <button type="button" id="sgCoatClear" aria-pressed="false">Clearcoat</button>
+      <button type="button" id="sgReset" class="button secondary">Reset panel</button>
+    </div>
+    <div class="sg-controls">
+      <button type="button" id="sgTglHeat" aria-pressed="false">Coverage map</button>
+      <button type="button" id="sgTglGuides" aria-pressed="true">Pass guides</button>
+      <button type="button" id="sgTglBlend" aria-pressed="true">Blend zone</button>
+      <button type="button" id="sgTglAlerts" aria-pressed="true">Defect alerts</button>
+    </div>
+
+    <div class="sg-sliders">
+      <label>Gun distance <b id="sgDistVal">18 cm</b>
+        <input type="range" id="sgDist" min="10" max="30" value="18"></label>
+      <label>Gun angle <b id="sgAngleVal">0°</b>
+        <input type="range" id="sgAngle" min="-30" max="30" value="0"></label>
+      <label>Gun speed <b id="sgSpeedVal">0.5 m/s</b>
+        <input type="range" id="sgSpeed" min="1" max="12" value="5"></label>
+    </div>
+    <p style="margin:.6rem 0 0">Hold on the panel (mouse, touch or Space) and move to spray.
+    Run the dent scan first — primer hides dents until clearcoat shows them up.</p>
+  </section>
+
+  <aside>
+    <section class="panel">
+      <h2>Glasses coach</h2>
+      <p class="sg-coach" id="sgCoach" aria-live="polite">Panel masked, tacked off, colour loaded.
+      Run the dent scan before any paint.</p>
+    </section>
+    <section class="panel" style="margin-top:1rem">
+      <h2>Dent detector</h2>
+      <p id="sgDentStatus" aria-live="polite"><strong>Not scanned yet.</strong>
+      The scan sweeps reflection stripes across the panel and rings hidden dents.</p>
+      <ul class="sg-dentlist" id="sgDentList"></ul>
+      <button type="button" id="sgRepairBtn" disabled>Select a dent to repair</button>
+    </section>
+    <section class="panel" style="margin-top:1rem">
+      <h2>Job progress</h2>
+      <ol style="margin:0;padding-left:1.2rem;line-height:1.7">
+        <li>Mask &amp; tack off ✓</li>
+        <li id="sgStageDent">Dent scan — run before paint</li>
+        <li id="sgStageBase">Basecoat — locked until panel is straight</li>
+        <li id="sgStageClear">Clearcoat</li>
+      </ol>
+    </section>
+  </aside>
+</div>
+
+<script>
+(function(){
+  var COLS=72, ROWS=43, cells=new Float32Array(COLS*ROWS);
+  var canvas=document.getElementById('sgCanvas'), ctx=canvas.getContext('2d');
+  var coat='base', spraying=false, pointer={x:360,y:215}, auto=null, autoT=0;
+  var show={heat:false,guides:true,blend:true,alerts:true};
+  var scanned=false, selectedDent=-1;
+  var dents=[
+    {name:'D1 · shallow ding below handle',size:'38 mm across · 0.7 mm deep',call:'Paintless dent repair (PDR)',time:'about 20 minutes',repaired:false},
+    {name:'D2 · crease mid-door',size:'120 mm long · 1.6 mm deep',call:'Filler + re-prime, then re-scan',time:'about 1 hour plus primer drying',repaired:false},
+    {name:'D3 · small ding low on door',size:'18 mm across · 0.5 mm deep',call:'Paintless dent repair (PDR)',time:'about 15 minutes',repaired:false}
+  ];
+  function $(id){return document.getElementById(id);}
+  function dist(){return +$('sgDist').value;}
+  function angle(){return +$('sgAngle').value;}
+  function speed(){return +$('sgSpeed').value/10;}
+  function coach(msg,kind){var c=$('sgCoach');c.textContent=msg;c.className='sg-coach '+(kind||'');}
+  function coverage(){
+    var hit=0,sum=0;
+    for(var i=0;i<cells.length;i++){if(cells[i]>0.55)hit++;sum+=Math.min(cells[i],1);}
+    return {pct:Math.round(100*hit/cells.length),film:Math.round((sum/cells.length)*(coat==='base'?16:48))};
+  }
+  function draw(){
+    var W=canvas.width,H=canvas.height,cw=W/COLS,ch=H/ROWS;
+    ctx.fillStyle='#8b95a1';ctx.fillRect(0,0,W,H);               // primer
+    ctx.fillStyle='#5b6672';ctx.fillRect(0,0,W,34);ctx.fillRect(0,H-26,W,26); // masking
+    ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(430,58,150,16);        // handle hint
+    for(var y=0;y<ROWS;y++)for(var x=0;x<COLS;x++){
+      var v=cells[y*COLS+x];if(v<=0.02)continue;
+      if(show.heat){ctx.fillStyle=v<0.4?'rgba(239,68,68,.75)':v<0.75?'rgba(245,158,11,.8)':'rgba(34,197,94,.85)';}
+      else{ctx.fillStyle=coat==='base'?'rgba(23,64,140,'+(0.25+0.7*Math.min(v,1))+')':'rgba(190,225,255,'+(0.15+0.45*Math.min(v,1))+')';}
+      ctx.fillRect(x*cw,y*ch,cw+1,ch+1);
+    }
+    if(show.blend){ctx.fillStyle='rgba(83,230,212,.20)';ctx.fillRect(W*0.86,34,W*0.09,H-60);
+      ctx.fillStyle='#bff5ec';ctx.font='bold 13px system-ui';ctx.save();
+      ctx.translate(W*0.915,H-70);ctx.rotate(-Math.PI/2);ctx.fillText('BLEND →',0,0);ctx.restore();}
+    if(show.guides){ctx.strokeStyle='rgba(255,255,255,.55)';ctx.setLineDash([8,7]);ctx.lineWidth=2;
+      for(var p=1;p<5;p++){var gy=34+(H-60)*p/5;ctx.beginPath();ctx.moveTo(10,gy);ctx.lineTo(W-10,gy);ctx.stroke();}
+      ctx.setLineDash([]);}
+    if(spraying||auto){ctx.strokeStyle='rgba(83,230,212,.9)';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(pointer.x,pointer.y,fanRadius(),0,7);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(pointer.x-14,pointer.y);ctx.lineTo(pointer.x+14,pointer.y);
+      ctx.moveTo(pointer.x,pointer.y-14);ctx.lineTo(pointer.x,pointer.y+14);ctx.stroke();}
+    var c=coverage();$('sgCoverage').textContent=c.pct+'%';$('sgFilm').textContent=c.film+' µm';
+  }
+  function fanRadius(){return 26+dist()*2.2;}  // closer gun = smaller, heavier fan
+  function sprayAt(px,py,amount){
+    var r=fanRadius(),cw=canvas.width/COLS,ch=canvas.height/ROWS;
+    var tilt=1-Math.abs(angle())/60, wet=(20/dist())*(0.55/speed());
+    for(var y=0;y<ROWS;y++)for(var x=0;x<COLS;x++){
+      var dx=(x+0.5)*cw-px,dy=(y+0.5)*ch-py,d=Math.sqrt(dx*dx+dy*dy);
+      if(d<r){cells[y*COLS+x]=Math.min(1.6,cells[y*COLS+x]+amount*wet*tilt*(1-d/r));}
+    }
+    draw();updateCoach();
+  }
+  function updateCoach(){
+    if(!show.alerts)return;
+    var c=coverage(),left=dents.filter(function(d){return !d.repaired;}).length;
+    if(spraying&&!scanned){coach('⚠️ No dent scan yet — you could be painting over a dent the primer is hiding.','warn');return;}
+    if(spraying&&left){coach('⚠️ '+left+' dent(s) still unrepaired — clearcoat will show them up. Mark them repaired first.','warn');return;}
+    if(Math.abs(angle())>=18){coach('⚠️ Gun tilted '+angle()+'° — keep it square to the panel or the film goes uneven.','warn');return;}
+    if(dist()<=12&&speed()<=0.4){coach('⚠️ Too close and too slow — run risk. Back off towards 18 cm and keep moving.','warn');return;}
+    if(dist()>=26){coach('⚠️ Gun too far away — dry spray and orange peel. Come in towards 18 cm.','warn');return;}
+    if(speed()>=1.0){coach('⚠️ Moving too fast — thin film. Slow down and overlap each pass by half.','warn');return;}
+    if(c.pct>=92){coach('✓ Coverage '+c.pct+'% at '+c.film+' µm — that coat is on. Flash off, then check the blend edge.','good');return;}
+    if(c.pct>0){coach('Coverage '+c.pct+'%, film '+c.film+' µm. Keep passes even, 50% overlap, watch the blend zone.','');}
+  }
+  function pos(ev){var r=canvas.getBoundingClientRect();
+    return {x:(ev.clientX-r.left)*canvas.width/r.width,y:(ev.clientY-r.top)*canvas.height/r.height};}
+  canvas.addEventListener('pointerdown',function(ev){spraying=true;pointer=pos(ev);canvas.setPointerCapture(ev.pointerId);sprayAt(pointer.x,pointer.y,0.16);});
+  canvas.addEventListener('pointermove',function(ev){pointer=pos(ev);if(spraying)sprayAt(pointer.x,pointer.y,0.10);else draw();});
+  ['pointerup','pointercancel'].forEach(function(e){canvas.addEventListener(e,function(){spraying=false;draw();});});
+  document.addEventListener('keydown',function(ev){if(ev.code==='Space'&&ev.target===document.body){ev.preventDefault();spraying=true;sprayAt(pointer.x,pointer.y,0.14);}});
+  document.addEventListener('keyup',function(ev){if(ev.code==='Space'){spraying=false;draw();}});
+  $('sgAuto').addEventListener('click',function(){
+    if(auto){cancelAnimationFrame(auto);auto=null;this.textContent='▶ Watch a coat go on';draw();return;}
+    autoT=0;this.textContent='⏸ Stop the coat';
+    var step=function(){
+      autoT+=0.006;var pass=Math.floor(autoT),f=autoT-pass;
+      if(pass>=5){auto=null;$('sgAuto').textContent='▶ Watch a coat go on';spraying=false;draw();updateCoach();return;}
+      pointer.x=(pass%2?1-f:f)*(canvas.width-80)+40;
+      pointer.y=70+pass*(canvas.height-140)/4;
+      spraying=true;sprayAt(pointer.x,pointer.y,0.30);
+      auto=requestAnimationFrame(step);
+    };auto=requestAnimationFrame(step);
+  });
+  function setCoat(next){coat=next;cells=new Float32Array(COLS*ROWS);
+    $('sgCoatBase').setAttribute('aria-pressed',next==='base');$('sgCoatClear').setAttribute('aria-pressed',next==='clear');
+    $('sgCoatLabel').textContent=next==='base'?'Basecoat':'Clearcoat';
+    $('sgMode').textContent=next==='base'?'LIVE COVERAGE':'CLEARCOAT';
+    coach(next==='base'?'Basecoat loaded. Even passes, 50% overlap, fade into the blend zone.'
+      :'Clearcoat: wetter and slower than basecoat — watch for runs on edges.','');draw();}
+  $('sgCoatBase').addEventListener('click',function(){setCoat('base');});
+  $('sgCoatClear').addEventListener('click',function(){setCoat('clear');});
+  $('sgReset').addEventListener('click',function(){
+    cells=new Float32Array(COLS*ROWS);scanned=false;selectedDent=-1;
+    dents.forEach(function(d){d.repaired=false;});
+    $('sgStage').classList.remove('scanned');$('sgDentBtn').setAttribute('aria-pressed','false');
+    renderDents();coach('Fresh panel in primer. Run the dent scan before any paint.','');draw();});
+  [['sgTglHeat','heat'],['sgTglGuides','guides'],['sgTglBlend','blend'],['sgTglAlerts','alerts']].forEach(function(pair){
+    $(pair[0]).addEventListener('click',function(){show[pair[1]]=!show[pair[1]];
+      this.setAttribute('aria-pressed',show[pair[1]]);draw();});});
+  [['sgDist','sgDistVal',function(v){return v+' cm';}],['sgAngle','sgAngleVal',function(v){return v+'°';}],
+   ['sgSpeed','sgSpeedVal',function(v){return (v/10).toFixed(1)+' m/s';}]].forEach(function(t){
+    $(t[0]).addEventListener('input',function(){$(t[1]).textContent=t[2](this.value);updateCoach();draw();});});
+
+  function renderDents(){
+    var left=dents.filter(function(d){return !d.repaired;}).length;
+    $('sgDentHud').textContent=!scanned?'Dents: not scanned':left?('Dents: '+left+' to repair'):'Panel straight ✓';
+    $('sgDentStatus').innerHTML=!scanned
+      ?'<strong>Not scanned yet.</strong> The scan sweeps reflection stripes across the panel and rings hidden dents.'
+      :left?('<strong>'+left+' dent(s) found.</strong> Tap a ringed dent for the repair call.')
+      :'<strong>Panel straight ✓</strong> All dents repaired — basecoat unlocked.';
+    $('sgStageDent').textContent=!scanned?'Dent scan — run before paint'
+      :left?('Dent scan — '+left+' dent(s) to repair'):'Dent scan ✓ panel straight';
+    $('sgStageBase').textContent=left&&scanned?'Basecoat — locked until panel is straight':'Basecoat — ready';
+    var list=$('sgDentList');list.innerHTML='';
+    if(scanned)dents.forEach(function(d,i){
+      var li=document.createElement('li'),b=document.createElement('button');b.type='button';
+      b.className=(i===selectedDent?'selected ':'')+(d.repaired?'repaired':'');
+      b.innerHTML='<strong>'+d.name+'</strong><br>'+d.size+'<br>'+d.call+' · '+d.time+(d.repaired?' · ✓ repaired':'');
+      b.addEventListener('click',function(){selectDent(i);});li.appendChild(b);list.appendChild(li);});
+    document.querySelectorAll('.sg-dent').forEach(function(el,i){
+      el.classList.toggle('selected',i===selectedDent);
+      el.classList.toggle('repaired',dents[i].repaired);});
+    var btn=$('sgRepairBtn');
+    btn.disabled=selectedDent<0||dents[selectedDent].repaired;
+    btn.textContent=selectedDent<0?'Select a dent to repair'
+      :dents[selectedDent].repaired?'✓ Repaired':'Mark repaired — '+dents[selectedDent].call;
+  }
+  function selectDent(i){selectedDent=i;var d=dents[i];
+    coach(d.name+': '+d.size+'. Repair call: '+d.call+' ('+d.time+').','');renderDents();}
+  document.querySelectorAll('.sg-dent').forEach(function(el){
+    el.addEventListener('click',function(){selectDent(+el.dataset.dent);});});
+  $('sgRepairBtn').addEventListener('click',function(){
+    if(selectedDent<0)return;dents[selectedDent].repaired=true;
+    var left=dents.filter(function(d){return !d.repaired;}).length;
+    coach(left?('Repaired ✓ '+left+' dent(s) left.'):'Panel straight ✓ Basecoat unlocked — nice work.','good');
+    renderDents();});
+  $('sgDentBtn').addEventListener('click',function(){
+    scanned=true;$('sgStage').classList.add('scanned');this.setAttribute('aria-pressed','true');
+    $('sgMode').textContent='DENT SCAN';
+    coach('Dent scan complete: 3 dents ringed. D2 is the one that needs filler — tap each dent for its repair call.','warn');
+    renderDents();});
+  renderDents();draw();
+})();
+</script>
+{% endblock %}

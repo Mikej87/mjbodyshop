@@ -103,7 +103,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 
 from .damage import predict
-from .models import CataloguePart, JobPhoto, PartsOrder, PopNote, SignOff
+from .models import CataloguePart, JobPhoto, PaintInfo, PartsOrder, PopNote, SignOff
 
 PNG_1PX = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
@@ -230,3 +230,55 @@ class FullVersionTests(TestCase):
         self.assertEqual(
             set(Group.objects.values_list("name", flat=True)),
             {"Manager", "Technician", "Paint", "Parts", "Reception"})
+
+
+class SprayGlassesTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("painter", password="test-pass-12345")
+        self.customer = Customer.objects.create(name="Alex Example")
+        self.vehicle = Vehicle.objects.create(
+            customer=self.customer, registration="AB12CDE", make="Ford",
+            model="Focus", colour="Deep Blue", colour_code="FWHA")
+        self.job = RepairJob.objects.create(customer=self.customer, vehicle=self.vehicle)
+
+    def test_spray_glasses_login_required(self):
+        for name, kwargs in [("jobs:spray_glasses", {"pk": self.job.pk}),
+                             ("jobs:spray_glasses_demo", {})]:
+            response = self.client.get(reverse(name, kwargs=kwargs))
+            self.assertEqual(response.status_code, 302, name)
+            self.assertIn("/login/", response.url)
+
+    def test_spray_glasses_shows_job_paint_info(self):
+        PaintInfo.objects.create(
+            job=self.job, colour_code="FWHA", colour_name="Deep Blue Pearl",
+            finish="pearl", sikkens_variant="Bluer variant",
+            mixit_formula="FWHA-2", mixit_variant="Variant 2",
+            blend_panels="Blend into rear door")
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("jobs:spray_glasses", kwargs={"pk": self.job.pk}))
+        self.assertEqual(response.status_code, 200)
+        for text in ["AB12CDE", "FWHA", "Deep Blue Pearl", "Bluer variant",
+                     "FWHA-2", "Variant 2", "Blend into rear door",
+                     "Sikkens Autowave 2.0", "Dent detector", "Glasses coach",
+                     "camera/sensors"]:
+            self.assertContains(response, text)
+        self.assertFalse(response.context["is_demo_paint"])
+
+    def test_spray_glasses_demo_fallback_labelled(self):
+        self.vehicle.colour = ""
+        self.vehicle.colour_code = ""
+        self.vehicle.save()
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("jobs:spray_glasses", kwargs={"pk": self.job.pk}))
+        self.assertTrue(response.context["is_demo_paint"])
+        self.assertContains(response, "Demo job")
+        demo = self.client.get(reverse("jobs:spray_glasses_demo"))
+        self.assertContains(demo, "Deep Blue Pearl")
+
+    def test_spray_glasses_linked_from_job_and_paint_list(self):
+        self.job.status = RepairJob.Status.PAINT
+        self.job.save()
+        self.client.force_login(self.user)
+        url = reverse("jobs:spray_glasses", kwargs={"pk": self.job.pk})
+        self.assertContains(self.client.get(self.job.get_absolute_url()), url)
+        self.assertContains(self.client.get(reverse("jobs:paint_list")), url)

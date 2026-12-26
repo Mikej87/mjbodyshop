@@ -315,6 +315,46 @@ def paint_edit(request, pk):
     return render(request, "jobs/paint_form.html", {"job": job, "form": form, "paint": paint})
 
 
+DEMO_PAINT = {
+    "colour_code": "DEMO",
+    "colour_name": "Deep Blue Pearl",
+    "finish": "pearl",
+    "sikkens_variant": "Demo variant — confirm in MIXIT",
+    "mixit_formula": "Demo formula (MIXIT loaded)",
+    "mixit_variant": "Demo variant",
+    "blend_panels": "Blend into rear door (demo)",
+}
+
+
+@login_required
+def spray_glasses(request, pk=None):
+    """Spray Glasses HUD model, linked to a job's paint info when given one.
+
+    This is the software model of what the painter would see through smart
+    glasses; real glasses need camera/sensors and booth testing.
+    """
+    job = get_object_or_404(job_queryset(), pk=pk) if pk else None
+    paint = None
+    if job is not None:
+        paint = PaintInfo.objects.filter(job=job).first()
+    values = {
+        "colour_code": (paint.colour_code if paint else "") or (job.vehicle.colour_code if job else ""),
+        "colour_name": (paint.colour_name if paint else "") or (job.vehicle.colour if job else ""),
+        "finish": paint.finish if paint else "",
+        "sikkens_variant": paint.sikkens_variant if paint else "",
+        "mixit_formula": paint.mixit_formula if paint else "",
+        "mixit_variant": paint.mixit_variant if paint else "",
+        "blend_panels": paint.blend_panels if paint else "",
+    }
+    is_demo_paint = not any(values.values())
+    if is_demo_paint:
+        values = dict(DEMO_PAINT)
+    return render(request, "jobs/spray_glasses.html", {
+        "job": job, "paint": paint, "paint_values": values,
+        "is_demo_paint": is_demo_paint,
+    })
+
+
 @login_required
 def photo_add(request, pk):
     job = get_object_or_404(job_queryset(), pk=pk)

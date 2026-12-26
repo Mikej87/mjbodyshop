@@ -34,6 +34,20 @@ the phone-friendly versions are the in-chat preview and `body-shop-app.html`.
   panels. One tap opens MIXIT (your own AkzoNobel login — never share your
   password) and copies the colour code ready to paste into MIXIT search.
   Confirm in MIXIT and with a spray-out card before painting.
+- **Spray Glasses** 👓 — Michael's smart-glasses idea, built into MJBodyshop
+  (not a separate app): open it from any job or the Paint list and the
+  painter's-eye HUD shows that job's real colour code/name, Sikkens
+  Autowave 2.0 variant, MIXIT formula/variant and blend panels (clearly
+  labelled demo paint when a job has none saved yet). It simulates live
+  coverage %, film build in µm, gun distance/angle/speed controls, pass
+  guides with 50% overlap, blend zone, basecoat/clearcoat switching and a
+  glasses coach calling run risk, dry spray, tilted gun and thin film —
+  plus the **dent detector**: a scan sweeps reflection stripes over the
+  panel, rings three dents (D1 38 mm, D2 120 mm crease, D3 18 mm) with
+  repair calls (PDR vs filler + re-prime), and marking them repaired
+  unlocks basecoat. Honest limit: this is the software model of what the
+  painter would see; real glasses need a camera/sensors and testing in a
+  booth before they can track real coverage.
 - **Photos per job** — technicians upload arrival/strip/repair/paint/quality
   check/complete photos with captions; stored on the server, visible to all.
 - **Sign-off signature** — quality checklist, then the technician signs on
@@ -88,7 +102,9 @@ python manage.py test
   pop notes
 - `jobs/damage.py` — damage-to-parts prediction rules
 - `jobs/views.py`, `jobs/templates/` — board, job detail, damage checker,
-  parts queue, paint, photos, sign-off signature pad, pop notes
+  parts queue, paint, Spray Glasses HUD + dent detector
+  (`jobs/templates/jobs/spray_glasses.html`), photos, sign-off signature
+  pad, pop notes
 - `jobs/management/commands/setup_roles.py` — staff role groups
 - `jobs/management/commands/seed_demo.py` — fictional demo data
 

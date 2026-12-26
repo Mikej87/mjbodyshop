@@ -8,7 +8,7 @@
 <td><a href="{{ job.get_absolute_url }}"><span class="reg">{{ job.vehicle.registration }}</span></a> {{ job.vehicle.make }} {{ job.vehicle.model }}</td>
 <td>{{ job.customer.name }}</td><td>{{ job.get_status_display }}</td>
 <td>{{ job.paint_info.colour_code|default:job.vehicle.colour_code|default:"—" }}</td>
-<td><a href="{% url 'jobs:paint_edit' job.pk %}">Paint / MIXIT</a></td></tr>
+<td><a href="{% url 'jobs:paint_edit' job.pk %}">Paint / MIXIT</a> · <a href="{% url 'jobs:spray_glasses' job.pk %}">👓 Spray Glasses</a></td></tr>
 {% empty %}<tr><td colspan="5">No jobs in repair/paint/quality check.</td></tr>{% endfor %}
 </table></div>
 {% endblock %}
