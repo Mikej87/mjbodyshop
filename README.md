@@ -29,6 +29,19 @@ the phone-friendly versions are the in-chat preview and `body-shop-app.html`.
   VW Group, PartsLink24 trade login), flowing into the parts queue.
   Diagrams are licensed by manufacturers, so they open in the external
   catalogue; always confirm the part number against the VIN.
+- **Our own parts database** 🧠 — MJBodyshop's own knowledge base, learned
+  from every part number staff actually confirm (supplier invoice, the part
+  itself, a public catalogue, manual entry). Saving a confirmed part on a
+  job's catalogue page or in the Parts Dept queue upserts it by
+  make/model/part number and counts confirmations, so the database grows
+  with every job. The next similar car gets matching suggestions on the job
+  and catalogue pages showing times confirmed/used and the source, so staff
+  can judge how much to trust each one, with one tap to send it to Parts as
+  "check first". Search/filter the whole database by make, model, year,
+  area, part name or number; add/edit entries manually, confirm again, or
+  delete with a warning. No licensed catalogue data (e.g. PartsLink24) is
+  bundled, copied or scraped — this is knowledge the workshop owns. Still
+  confirm against the VIN before ordering.
 - **Paint & Sikkens MIXIT** — colour code, finish, Sikkens Autowave 2.0
   variant, MIXIT formula/variant/date/checked-by, spray-out status, blend
   panels. One tap opens MIXIT (your own AkzoNobel login — never share your
@@ -98,11 +111,13 @@ python manage.py test
 
 - `config/` — settings and root URLs (login/logout, admin, media)
 - `jobs/models.py` — customers, vehicles, technicians, jobs, damage
-  assessments, parts orders, catalogue parts, paint info, photos, sign-offs,
-  pop notes
+  assessments, parts orders, catalogue parts, our parts database
+  (`PartsDatabaseEntry` — learned from confirmed parts), paint info, photos,
+  sign-offs, pop notes
 - `jobs/damage.py` — damage-to-parts prediction rules
 - `jobs/views.py`, `jobs/templates/` — board, job detail, damage checker,
-  parts queue, paint, Spray Glasses HUD + dent detector
+  parts queue, parts database + suggestions, paint, Spray Glasses HUD +
+  dent detector
   (`jobs/templates/jobs/spray_glasses.html`), photos, sign-off signature
   pad, pop notes
 - `jobs/management/commands/setup_roles.py` — staff role groups

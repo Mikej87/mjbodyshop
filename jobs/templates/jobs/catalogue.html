@@ -7,7 +7,10 @@
 <section class="panel"><h2>Diagram links</h2>
 <ul>{% for label,url in links %}<li><a href="{{ url }}" target="_blank" rel="noopener">{{ label }} ↗</a></li>{% endfor %}</ul>
 <p class="note">Manufacturer diagrams are licensed, so they open in the external catalogue (PartsLink24 needs a trade login). Confirm the exact part number against the VIN before ordering.</p></section>
+{% include "jobs/parts_suggestions.html" %}
 <h2>Save the exact part</h2>
+<p class="muted">Saving a confirmed part number also teaches our own parts database,
+so the next similar car gets it suggested with its track record.</p>
 <form method="post" enctype="multipart/form-data" class="panel">{% csrf_token %}{{ form.as_p }}
 <button type="submit">Save part</button></form>
 {% endblock %}

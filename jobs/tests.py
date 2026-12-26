@@ -282,3 +282,168 @@ class SprayGlassesTests(TestCase):
         url = reverse("jobs:spray_glasses", kwargs={"pk": self.job.pk})
         self.assertContains(self.client.get(self.job.get_absolute_url()), url)
         self.assertContains(self.client.get(reverse("jobs:paint_list")), url)
+
+
+from .models import PartsDatabaseEntry, PartsOrderLine
+
+
+class PartsDatabaseTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("parts", password="test-pass-12345")
+        self.customer = Customer.objects.create(name="Alex Example")
+        self.vehicle = Vehicle.objects.create(
+            customer=self.customer, registration="AB12CDE", make="Ford",
+            model="Focus", year=2019, vin="DEMO-VIN-123")
+        self.job = RepairJob.objects.create(customer=self.customer, vehicle=self.vehicle)
+
+    def catalogue_post(self, **extra):
+        data = {"area": "Front bumper", "part_name": "Bumper bracket",
+                "part_number": "DEMO-123", "quantity": 1, "price": "24.50",
+                "supplier": "Demo Parts", "diagram_ref": "", "diagram_url": "",
+                "notes": "", "send_to_parts": "on", "save_to_database": "on",
+                "database_source": "supplier_invoice"}
+        data.update(extra)
+        return self.client.post(reverse("jobs:catalogue", kwargs={"pk": self.job.pk}), data)
+
+    def test_login_required(self):
+        entry = PartsDatabaseEntry.objects.create(
+            make="Ford", model="Focus", part_name="Bracket", part_number="DEMO-1")
+        for name, kwargs in [("jobs:parts_database", {}),
+                             ("jobs:parts_database_add", {}),
+                             ("jobs:parts_database_edit", {"pk": entry.pk}),
+                             ("jobs:parts_database_delete", {"pk": entry.pk})]:
+            response = self.client.get(reverse(name, kwargs=kwargs))
+            self.assertEqual(response.status_code, 302, name)
+            self.assertIn("/login/", response.url)
+        response = self.client.post(
+            reverse("jobs:parts_database_add_to_job",
+                    kwargs={"pk": self.job.pk, "entry_pk": entry.pk}))
+        self.assertEqual(response.status_code, 302)
+
+    def test_catalogue_save_learns_and_upserts(self):
+        self.client.force_login(self.user)
+        self.catalogue_post()
+        entry = PartsDatabaseEntry.objects.get()
+        self.assertEqual((entry.make, entry.model, entry.year_from, entry.year_to),
+                         ("Ford", "Focus", 2019, 2019))
+        self.assertEqual(entry.times_confirmed, 1)
+        self.assertEqual(entry.source, "supplier_invoice")
+        self.assertEqual(entry.last_confirmed_by, self.user)
+        # Same part confirmed again on a different year car: one entry,
+        # count up, year range widened (case-insensitive key).
+        other_vehicle = Vehicle.objects.create(
+            customer=self.customer, registration="XY34ZAB", make="ford",
+            model="focus", year=2021)
+        other_job = RepairJob.objects.create(customer=self.customer, vehicle=other_vehicle)
+        self.client.post(reverse("jobs:catalogue", kwargs={"pk": other_job.pk}), {
+            "area": "Front bumper", "part_name": "Bumper bracket",
+            "part_number": "demo-123", "quantity": 1, "price": "", "supplier": "",
+            "diagram_ref": "", "diagram_url": "", "notes": "",
+            "save_to_database": "on", "database_source": "part_itself"})
+        self.assertEqual(PartsDatabaseEntry.objects.count(), 1)
+        entry.refresh_from_db()
+        self.assertEqual(entry.times_confirmed, 2)
+        self.assertEqual((entry.year_from, entry.year_to), (2019, 2021))
+
+    def test_no_part_number_learns_nothing(self):
+        self.assertIsNone(PartsDatabaseEntry.record_confirmed(
+            vehicle=self.vehicle, part_name="Mystery part", part_number="  "))
+        self.assertEqual(PartsDatabaseEntry.objects.count(), 0)
+
+    def test_parts_line_update_learns_once(self):
+        self.client.force_login(self.user)
+        order = PartsOrder.objects.create(job=self.job, source="Manual")
+        line = PartsOrderLine.objects.create(order=order, part_name="Headlamp")
+        url = reverse("jobs:parts_line_update", kwargs={"pk": line.pk})
+        data = {"part_name": "Headlamp", "part_number": "DEMO-LAMP-1", "quantity": 1,
+                "price": "", "supplier": "Demo Parts", "eta": "", "status": "ordered",
+                "diagram_ref": "", "notes": ""}
+        self.client.post(url, data)
+        entry = PartsDatabaseEntry.objects.get(part_number="DEMO-LAMP-1")
+        self.assertEqual(entry.times_confirmed, 1)
+        self.assertEqual(entry.source, "parts_order")
+        # Re-saving the same line must not inflate the count.
+        self.client.post(url, data)
+        entry.refresh_from_db()
+        self.assertEqual(entry.times_confirmed, 1)
+
+    def test_suggestions_match_make_model_year_and_area(self):
+        match = PartsDatabaseEntry.objects.create(
+            make="Ford", model="Focus", year_from=2018, year_to=2022,
+            area="Front bumper", part_name="Bracket", part_number="DEMO-1",
+            times_confirmed=3)
+        PartsDatabaseEntry.objects.create(
+            make="Ford", model="Fiesta", part_name="Bracket", part_number="DEMO-2")
+        PartsDatabaseEntry.objects.create(
+            make="Ford", model="Focus", year_from=2010, year_to=2014,
+            part_name="Old bracket", part_number="DEMO-3")
+        PartsDatabaseEntry.objects.create(
+            make="Volkswagen", model="Golf", part_name="Bracket", part_number="DEMO-4")
+        self.assertEqual(
+            list(PartsDatabaseEntry.suggestions_for(self.vehicle)), [match])
+        self.assertEqual(
+            list(PartsDatabaseEntry.suggestions_for(self.vehicle, area="bumper")),
+            [match])
+        self.assertEqual(
+            list(PartsDatabaseEntry.suggestions_for(self.vehicle, area="door")), [])
+        self.client.force_login(self.user)
+        detail = self.client.get(self.job.get_absolute_url())
+        self.assertContains(detail, "From our parts database")
+        self.assertContains(detail, "Confirmed 3×")
+        self.assertContains(detail, "Confirm against the VIN")
+
+    def test_add_suggestion_to_parts_order(self):
+        entry = PartsDatabaseEntry.objects.create(
+            make="Ford", model="Focus", part_name="Bracket", part_number="DEMO-1",
+            supplier="Demo Parts", times_confirmed=2)
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("jobs:parts_database_add_to_job",
+                    kwargs={"pk": self.job.pk, "entry_pk": entry.pk}))
+        self.assertRedirects(response, self.job.get_absolute_url())
+        line = PartsOrderLine.objects.get()
+        self.assertEqual(line.part_number, "DEMO-1")
+        self.assertEqual(line.status, "check_first")
+        self.assertIn("Confirm against VIN", line.notes)
+        entry.refresh_from_db()
+        self.assertEqual(entry.times_used, 1)
+        # The order line is already linked, so updating it does not recount.
+        self.assertEqual(line.database_recorded_number, "DEMO-1")
+
+    def test_database_search_and_manual_crud(self):
+        PartsDatabaseEntry.objects.create(
+            make="Ford", model="Focus", year_from=2018, year_to=2022,
+            area="Front bumper", part_name="Bracket", part_number="DEMO-1")
+        PartsDatabaseEntry.objects.create(
+            make="Volkswagen", model="Golf", area="Door",
+            part_name="Handle", part_number="DEMO-2")
+        self.client.force_login(self.user)
+        url = reverse("jobs:parts_database")
+        self.assertContains(self.client.get(url), "DEMO-1")
+        self.assertNotContains(self.client.get(url, {"make": "Volkswagen"}), "DEMO-1")
+        self.assertContains(self.client.get(url, {"year": "2020"}), "DEMO-1")
+        self.assertNotContains(self.client.get(url, {"year": "2015"}), "DEMO-1")
+        self.assertContains(self.client.get(url, {"q": "handle"}), "DEMO-2")
+        # Manual add, confirm again, edit, delete (with confirmation page).
+        self.client.post(reverse("jobs:parts_database_add"), {
+            "make": "Toyota", "model": "Yaris", "year_from": "", "year_to": "",
+            "area": "Mirror", "side": "left", "part_name": "Mirror glass",
+            "part_number": "DEMO-3", "supplier": "", "price": "",
+            "source": "manual", "notes": ""})
+        entry = PartsDatabaseEntry.objects.get(part_number="DEMO-3")
+        self.assertEqual(entry.times_confirmed, 1)
+        self.client.post(reverse("jobs:parts_database_confirm", kwargs={"pk": entry.pk}))
+        entry.refresh_from_db()
+        self.assertEqual(entry.times_confirmed, 2)
+        self.client.post(reverse("jobs:parts_database_edit", kwargs={"pk": entry.pk}), {
+            "make": "Toyota", "model": "Yaris", "year_from": "2020", "year_to": "2019",
+            "area": "Mirror", "side": "left", "part_name": "Mirror glass",
+            "part_number": "DEMO-3", "supplier": "", "price": "",
+            "source": "manual", "notes": ""})
+        entry.refresh_from_db()
+        self.assertIsNone(entry.year_from)  # invalid year range rejected
+        delete_url = reverse("jobs:parts_database_delete", kwargs={"pk": entry.pk})
+        self.assertContains(self.client.get(delete_url), "Delete this part")
+        self.assertTrue(PartsDatabaseEntry.objects.filter(pk=entry.pk).exists())
+        self.client.post(delete_url)
+        self.assertFalse(PartsDatabaseEntry.objects.filter(pk=entry.pk).exists())

@@ -1,0 +1,33 @@
+{% comment %}Suggestions from our own parts database. Needs: job, parts_suggestions.{% endcomment %}
+<section class="panel" style="margin-top:1rem">
+  <h2>🧠 From our parts database</h2>
+  <p class="muted">Parts staff have confirmed before on a
+  {{ job.vehicle.make }} {{ job.vehicle.model }}{% if job.vehicle.year %} ({{ job.vehicle.year }}){% endif %}.
+  This is our own knowledge, learned job by job — not a licensed catalogue.
+  <strong>Confirm against the VIN before ordering.</strong></p>
+  {% for entry in parts_suggestions %}
+  <div class="job">
+    <strong>{{ entry.part_name }}</strong> · {{ entry.part_number }}
+    {% if entry.area %}· {{ entry.area }}{% endif %}{% if entry.side %} · {{ entry.get_side_display }}{% endif %}
+    · {{ entry.year_range }}<br>
+    <span class="badge">Confirmed {{ entry.times_confirmed }}×</span>
+    <span class="badge">{{ entry.get_source_display }}</span>
+    {% if entry.times_used %}<span class="badge">Used {{ entry.times_used }}×</span>{% endif %}
+    {% if entry.supplier %}<span class="muted">{{ entry.supplier }}</span>{% endif %}
+    {% if entry.price %}<span class="muted">£{{ entry.price }}</span>{% endif %}
+    {% if entry.last_confirmed_at %}<span class="muted">last confirmed
+      {{ entry.last_confirmed_at|date:"d M Y" }}{% if entry.last_confirmed_by %}
+      by {{ entry.last_confirmed_by.get_full_name|default:entry.last_confirmed_by.username }}{% endif %}</span>{% endif %}
+    {% if entry.notes %}<br><span class="muted">{{ entry.notes }}</span>{% endif %}
+    <form method="post" action="{% url 'jobs:parts_database_add_to_job' job.pk entry.pk %}" style="margin-top:.4rem">
+      {% csrf_token %}
+      <button type="submit" class="button secondary">Add to parts order (check first)</button>
+    </form>
+  </div>
+  {% empty %}
+  <p class="muted">Nothing learned for this car yet. Save a confirmed part number
+  below (or in the Parts Dept queue) and it will be suggested next time a
+  similar car comes in.</p>
+  {% endfor %}
+  <p><a href="{% url 'jobs:parts_database' %}">Search the whole parts database →</a></p>
+</section>

@@ -1,0 +1,56 @@
+{% extends "jobs/base.html" %}
+{% block title %}Our parts database · MJBodyshop{% endblock %}
+{% block content %}
+<div class="toolbar">
+  <h1>🧠 Our parts database</h1>
+  <a class="button" href="{% url 'jobs:parts_database_add' %}">Add part</a>
+</div>
+<p class="note">This is <strong>our own</strong> database — it learns from every part number
+staff confirm on a job (supplier invoice, the part itself, a public catalogue).
+No licensed catalogue data is bundled or scraped. {{ total }} part{{ total|pluralize }}
+learned so far. Always confirm against the VIN before ordering.</p>
+
+<form method="get" class="panel" style="margin-bottom:1rem">
+  <div class="grid">
+    <label>Search part / number / supplier<input name="q" value="{{ q }}"></label>
+    <label>Make<input name="make" value="{{ make }}" list="makes">
+      <datalist id="makes">{% for m in makes %}<option value="{{ m }}">{% endfor %}</datalist></label>
+    <label>Model<input name="model" value="{{ model }}"></label>
+    <label>Year<input name="year" value="{{ year }}" inputmode="numeric" placeholder="e.g. 2019"></label>
+    <label>Area<input name="area" value="{{ area }}" placeholder="e.g. Front bumper"></label>
+  </div>
+  <p><button type="submit">Search</button>
+  <a class="button secondary" href="{% url 'jobs:parts_database' %}">Clear</a></p>
+</form>
+
+{% for entry in entries %}
+<section class="panel" style="margin-bottom:1rem">
+  <strong>{{ entry.part_name }}</strong> · {{ entry.part_number }}<br>
+  {{ entry.make }} {{ entry.model }} · {{ entry.year_range }}
+  {% if entry.area %}· {{ entry.area }}{% endif %}{% if entry.side %} · {{ entry.get_side_display }}{% endif %}<br>
+  <span class="badge">Confirmed {{ entry.times_confirmed }}×</span>
+  <span class="badge">{{ entry.get_source_display }}</span>
+  {% if entry.times_used %}<span class="badge">Used {{ entry.times_used }}×</span>{% endif %}
+  {% if entry.supplier %}<span class="muted">{{ entry.supplier }}</span>{% endif %}
+  {% if entry.price %}<span class="muted">£{{ entry.price }}</span>{% endif %}
+  {% if entry.last_confirmed_at %}<span class="muted">last confirmed
+    {{ entry.last_confirmed_at|date:"d M Y" }}{% if entry.last_confirmed_by %}
+    by {{ entry.last_confirmed_by.get_full_name|default:entry.last_confirmed_by.username }}{% endif %}</span>{% endif %}
+  {% if entry.notes %}<br><span class="muted">{{ entry.notes|linebreaksbr }}</span>{% endif %}
+  <div class="toolbar">
+    <form method="post" action="{% url 'jobs:parts_database_confirm' entry.pk %}">
+      {% csrf_token %}<button type="submit" class="button secondary">✓ Confirm again</button></form>
+    <a class="button secondary" href="{% url 'jobs:parts_database_edit' entry.pk %}">Edit</a>
+    <a class="button secondary" href="{% url 'jobs:parts_database_delete' entry.pk %}">Delete</a>
+  </div>
+</section>
+{% empty %}
+<section class="panel">
+  <p>No parts match — or the database is still empty.</p>
+  <p class="muted">It fills itself: save a confirmed part number on a job's
+  Parts catalogue page or in the Parts Dept queue, and it is learned here
+  for the next similar car. You can also
+  <a href="{% url 'jobs:parts_database_add' %}">add a part manually</a>.</p>
+</section>
+{% endfor %}
+{% endblock %}

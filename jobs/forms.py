@@ -3,7 +3,7 @@ from django import forms
 from .damage import AREAS, SIGNS
 from .models import (
     CataloguePart, Customer, DamageAssessment, JobPhoto, PaintInfo, PopNote,
-    PartsOrderLine, RepairJob, SignOff, Technician, Vehicle,
+    PartsDatabaseEntry, PartsOrderLine, RepairJob, SignOff, Technician, Vehicle,
 )
 
 
@@ -63,11 +63,27 @@ class DamageForm(forms.Form):
 class CataloguePartForm(forms.ModelForm):
     send_to_parts = forms.BooleanField(required=False, initial=True,
                                        label="Send straight to Parts Department queue")
+    save_to_database = forms.BooleanField(
+        required=False, initial=True,
+        label="Save to our parts database (learns for the next similar car)")
+    database_source = forms.ChoiceField(
+        required=False, initial=PartsDatabaseEntry.Source.PUBLIC_CATALOGUE,
+        choices=[c for c in PartsDatabaseEntry.Source.choices
+                 if c[0] != PartsDatabaseEntry.Source.DEMO],
+        label="How was this part number confirmed?")
 
     class Meta:
         model = CataloguePart
         fields = ["area", "part_name", "part_number", "quantity", "price", "supplier",
                   "diagram_ref", "diagram_url", "diagram_image", "notes"]
+
+
+class PartsDatabaseEntryForm(forms.ModelForm):
+    class Meta:
+        model = PartsDatabaseEntry
+        fields = ["make", "model", "year_from", "year_to", "area", "side",
+                  "part_name", "part_number", "supplier", "price", "source", "notes"]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
 
 
 class PartsLineForm(forms.ModelForm):

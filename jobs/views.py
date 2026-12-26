@@ -3,7 +3,7 @@ from urllib.parse import quote_plus
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -13,11 +13,13 @@ from django.views.generic import CreateView, DetailView, ListView, TemplateView,
 from .damage import predict
 from .forms import (
     CataloguePartForm, CustomerForm, DamageForm, JobPhotoForm, PaintInfoForm,
-    PartsLineForm, PopNoteForm, RepairJobForm, SignOffForm, TechnicianForm, VehicleForm,
+    PartsDatabaseEntryForm, PartsLineForm, PopNoteForm, RepairJobForm, SignOffForm,
+    TechnicianForm, VehicleForm,
 )
 from .models import (
     CataloguePart, Customer, DamageAssessment, JobPhoto, PaintInfo, PopNote,
-    PartsOrder, PartsOrderLine, PredictedPart, RepairJob, SignOff, Technician, Vehicle,
+    PartsDatabaseEntry, PartsOrder, PartsOrderLine, PredictedPart, RepairJob,
+    SignOff, Technician, Vehicle,
 )
 
 
@@ -40,7 +42,13 @@ def create_parts_order(user, job, lines, source):
     """lines: dicts with part_name and optional number/qty/price/status/diagram_ref/notes."""
     order = PartsOrder.objects.create(job=job, source=source, created_by=user)
     for line in lines:
-        PartsOrderLine.objects.create(order=order, **line)
+        line = dict(line)
+        entry = line.pop("database_entry", None)
+        created = PartsOrderLine.objects.create(order=order, **line)
+        if entry is not None:
+            created.database_entry = entry
+            created.database_recorded_number = created.part_number
+            created.save(update_fields=["database_entry", "database_recorded_number"])
     notify(user, f"Parts order for {job.vehicle.registration}",
            f"{len(lines)} part(s) sent to the Parts Department ({source}).",
            job=job, department="parts")
@@ -131,6 +139,7 @@ class JobDetailView(LoginRequiredMixin, DetailView):
             job=job, defaults={"colour_code": job.vehicle.colour_code,
                                "colour_name": job.vehicle.colour})
         c.update(paint=paint, catalogue_links=catalogue_links(job),
+                 parts_suggestions=PartsDatabaseEntry.suggestions_for(job.vehicle)[:10],
                  current_signoff=job.signoffs.filter(is_current=True).first())
         return c
 
@@ -242,20 +251,39 @@ def catalogue_add(request, pk):
             part = form.save(commit=False)
             part.job, part.created_by = job, request.user
             part.save()
+            entry = None
+            if form.cleaned_data["save_to_database"] and part.part_number:
+                entry = PartsDatabaseEntry.record_confirmed(
+                    vehicle=job.vehicle, area=part.area,
+                    part_name=part.part_name, part_number=part.part_number,
+                    supplier=part.supplier, price=part.price,
+                    source=form.cleaned_data["database_source"] or None,
+                    notes=part.notes, user=request.user)
             if form.cleaned_data["send_to_parts"]:
                 create_parts_order(request.user, job, [{
                     "part_name": part.part_name, "part_number": part.part_number,
                     "quantity": part.quantity, "price": part.price, "supplier": part.supplier,
-                    "diagram_ref": part.diagram_ref, "notes": part.notes}],
+                    "diagram_ref": part.diagram_ref, "notes": part.notes,
+                    "database_entry": entry}],
                     "Parts catalogue")
                 part.sent_to_parts = True
                 part.save(update_fields=["sent_to_parts"])
-            messages.success(request, "Exact part saved.")
+            if entry is not None:
+                messages.success(
+                    request,
+                    f"Exact part saved — and learned into our parts database "
+                    f"(confirmed {entry.times_confirmed}× for "
+                    f"{entry.make} {entry.model}).".strip())
+            else:
+                messages.success(request, "Exact part saved.")
             return redirect(job.get_absolute_url())
     else:
-        form = CataloguePartForm()
-    return render(request, "jobs/catalogue.html",
-                  {"job": job, "form": form, "links": catalogue_links(job)})
+        form = CataloguePartForm(initial={"area": request.GET.get("area", "")})
+    area = request.GET.get("area", "").strip()
+    return render(request, "jobs/catalogue.html", {
+        "job": job, "form": form, "links": catalogue_links(job), "area": area,
+        "parts_suggestions": PartsDatabaseEntry.suggestions_for(job.vehicle, area=area)[:10],
+    })
 
 
 @login_required
@@ -268,10 +296,28 @@ def parts_queue(request):
 @login_required
 @require_POST
 def parts_line_update(request, pk):
-    line = get_object_or_404(PartsOrderLine, pk=pk)
+    line = get_object_or_404(
+        PartsOrderLine.objects.select_related("order__job__vehicle"), pk=pk)
     form = PartsLineForm(request.POST, instance=line)
     if form.is_valid():
         form.save()
+        # Learn confirmed part numbers into our own database. The recorded
+        # number guard means re-saving the same line never inflates counts;
+        # changing the number teaches the new one.
+        if line.part_number and line.part_number != line.database_recorded_number:
+            entry = PartsDatabaseEntry.record_confirmed(
+                vehicle=line.order.job.vehicle, part_name=line.part_name,
+                part_number=line.part_number, supplier=line.supplier,
+                price=line.price, source=PartsDatabaseEntry.Source.PARTS_ORDER,
+                notes=line.notes, user=request.user)
+            if entry is not None:
+                line.database_entry = entry
+                line.database_recorded_number = line.part_number
+                line.save(update_fields=["database_entry", "database_recorded_number"])
+                messages.success(
+                    request,
+                    f"Learned into our parts database (confirmed "
+                    f"{entry.times_confirmed}×).")
         order = line.order
         statuses = set(order.lines.values_list("status", flat=True))
         order.status = (PartsOrder.Status.ALL_RECEIVED if statuses == {"received"}
@@ -284,6 +330,123 @@ def parts_line_update(request, pk):
                    line.part_name, job=order.job)
         messages.success(request, "Parts line updated.")
     return redirect("jobs:parts_queue")
+
+
+@login_required
+def parts_database(request):
+    """Our own parts database: search/filter everything staff have confirmed."""
+    entries = PartsDatabaseEntry.objects.select_related("last_confirmed_by")
+    q = request.GET.get("q", "").strip()
+    make = request.GET.get("make", "").strip()
+    model = request.GET.get("model", "").strip()
+    area = request.GET.get("area", "").strip()
+    year = request.GET.get("year", "").strip()
+    if q:
+        entries = entries.filter(
+            Q(part_name__icontains=q) | Q(part_number__icontains=q)
+            | Q(make__icontains=q) | Q(model__icontains=q)
+            | Q(area__icontains=q) | Q(supplier__icontains=q))
+    if make:
+        entries = entries.filter(make__icontains=make)
+    if model:
+        entries = entries.filter(model__icontains=model)
+    if area:
+        entries = entries.filter(area__icontains=area)
+    if year.isdigit():
+        entries = entries.filter(
+            Q(year_from__isnull=True) | Q(year_from__lte=int(year)),
+            Q(year_to__isnull=True) | Q(year_to__gte=int(year)))
+    return render(request, "jobs/parts_database.html", {
+        "entries": entries[:200], "total": PartsDatabaseEntry.objects.count(),
+        "q": q, "make": make, "model": model, "area": area, "year": year,
+        "makes": PartsDatabaseEntry.objects.exclude(make="")
+        .values_list("make", flat=True).distinct().order_by("make"),
+    })
+
+
+@login_required
+def parts_database_add(request):
+    if request.method == "POST":
+        form = PartsDatabaseEntryForm(request.POST)
+        if form.is_valid():
+            entry = form.save(commit=False)
+            entry.times_confirmed = 1
+            entry.last_confirmed_at = timezone.now()
+            entry.last_confirmed_by = request.user
+            entry.save()
+            messages.success(request, "Part added to our database.")
+            return redirect("jobs:parts_database")
+    else:
+        form = PartsDatabaseEntryForm(initial={
+            "make": request.GET.get("make", ""), "model": request.GET.get("model", "")})
+    return render(request, "jobs/parts_database_form.html",
+                  {"form": form, "title": "Add part to our database", "entry": None})
+
+
+@login_required
+def parts_database_edit(request, pk):
+    entry = get_object_or_404(PartsDatabaseEntry, pk=pk)
+    if request.method == "POST":
+        form = PartsDatabaseEntryForm(request.POST, instance=entry)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Parts database entry updated.")
+            return redirect("jobs:parts_database")
+    else:
+        form = PartsDatabaseEntryForm(instance=entry)
+    return render(request, "jobs/parts_database_form.html",
+                  {"form": form, "title": f"Edit {entry.part_name}", "entry": entry})
+
+
+@login_required
+def parts_database_delete(request, pk):
+    entry = get_object_or_404(PartsDatabaseEntry, pk=pk)
+    if request.method == "POST":
+        label = str(entry)
+        entry.delete()
+        messages.success(request, f"Deleted from our parts database: {label}")
+        return redirect("jobs:parts_database")
+    return render(request, "jobs/parts_database_delete.html", {"entry": entry})
+
+
+@login_required
+@require_POST
+def parts_database_confirm(request, pk):
+    entry = get_object_or_404(PartsDatabaseEntry, pk=pk)
+    entry.times_confirmed = F("times_confirmed") + 1
+    entry.last_confirmed_at = timezone.now()
+    entry.last_confirmed_by = request.user
+    entry.save(update_fields=["times_confirmed", "last_confirmed_at",
+                              "last_confirmed_by", "updated_at"])
+    entry.refresh_from_db()
+    messages.success(request,
+                     f"{entry.part_name} confirmed again — now {entry.times_confirmed}×.")
+    return redirect(request.POST.get("next") or "jobs:parts_database")
+
+
+@login_required
+@require_POST
+def parts_database_add_to_job(request, pk, entry_pk):
+    """One tap: send a suggested database part to this job's Parts queue."""
+    job = get_object_or_404(job_queryset(), pk=pk)
+    entry = get_object_or_404(PartsDatabaseEntry, pk=entry_pk)
+    create_parts_order(request.user, job, [{
+        "part_name": entry.part_name, "part_number": entry.part_number,
+        "quantity": 1, "price": entry.price, "supplier": entry.supplier,
+        "status": PartsOrderLine.Status.CHECK_FIRST,
+        "notes": (f"From our parts database — confirmed {entry.times_confirmed}× "
+                  f"({entry.get_source_display()}). "
+                  f"Confirm against VIN {job.vehicle.vin or '(no VIN saved)'} "
+                  f"before ordering. {entry.notes}").strip(),
+        "database_entry": entry,
+    }], "Our parts database")
+    PartsDatabaseEntry.objects.filter(pk=entry.pk).update(
+        times_used=F("times_used") + 1)
+    messages.success(
+        request,
+        f"{entry.part_name} sent to Parts as “check first” — confirm against "
+        f"the VIN before ordering.")
+    return redirect(job.get_absolute_url())
 
 
 @login_required

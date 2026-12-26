@@ -259,6 +259,12 @@ class PartsOrderLine(models.Model):
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.TO_ORDER)
     diagram_ref = models.CharField(max_length=120, blank=True)
     notes = models.TextField(blank=True)
+    # Parts-database learning: which entry this line taught/confirmed, and the
+    # exact number recorded, so re-saving the line does not inflate counts.
+    database_entry = models.ForeignKey(
+        "PartsDatabaseEntry", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="order_lines")
+    database_recorded_number = models.CharField(max_length=80, blank=True)
 
     class Meta:
         ordering = ["id"]
@@ -288,6 +294,168 @@ class CataloguePart(models.Model):
 
     def __str__(self):
         return f"{self.part_name} {self.part_number}".strip()
+
+
+class PartsDatabaseEntry(models.Model):
+    """MJBodyshop's own parts knowledge base.
+
+    Learned from parts staff have actually confirmed (supplier invoice, the
+    part itself, a public catalogue, manual entry) — never scraped or copied
+    from a licensed catalogue such as PartsLink24. Every confirmed part
+    number saved on a job upserts an entry here, so the database grows with
+    every job and the next similar car gets a suggestion with its track
+    record (times confirmed, source) so staff can judge how much to trust
+    it. Always confirm against the VIN before ordering.
+    """
+
+    class Source(models.TextChoices):
+        SUPPLIER_INVOICE = "supplier_invoice", "Supplier invoice"
+        PART_ITSELF = "part_itself", "The part itself"
+        PUBLIC_CATALOGUE = "public_catalogue", "Public catalogue"
+        PARTS_ORDER = "parts_order", "Parts order"
+        MANUAL = "manual", "Manual entry"
+        DEMO = "demo", "Demo data"
+
+    class Side(models.TextChoices):
+        LEFT = "left", "Left / nearside"
+        RIGHT = "right", "Right / offside"
+        BOTH = "both", "Both sides"
+        CENTRE = "centre", "Centre"
+
+    make = models.CharField(max_length=80, blank=True)
+    model = models.CharField(max_length=80, blank=True)
+    year_from = models.PositiveSmallIntegerField(null=True, blank=True)
+    year_to = models.PositiveSmallIntegerField(null=True, blank=True)
+    area = models.CharField(max_length=80, blank=True,
+                            help_text="e.g. Front bumper, Door, Rear quarter")
+    side = models.CharField(max_length=16, choices=Side.choices, blank=True)
+    part_name = models.CharField(max_length=200)
+    part_number = models.CharField("OEM part number", max_length=80)
+    supplier = models.CharField(max_length=120, blank=True)
+    price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    source = models.CharField(max_length=24, choices=Source.choices, default=Source.MANUAL)
+    notes = models.TextField(blank=True)
+    times_confirmed = models.PositiveIntegerField(default=1)
+    times_used = models.PositiveIntegerField(default=0)
+    last_confirmed_at = models.DateTimeField(null=True, blank=True)
+    last_confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="confirmed_parts")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["make", "model", "-times_confirmed", "part_name"]
+        verbose_name = "Parts database entry"
+        verbose_name_plural = "Parts database entries"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["make", "model", "part_number"],
+                name="unique_part_per_make_model"),
+        ]
+
+    def __str__(self):
+        vehicle = " ".join(p for p in [self.make, self.model] if p)
+        return f"{self.part_name} {self.part_number} ({vehicle})".strip()
+
+    def clean(self):
+        if self.year_from and self.year_to and self.year_to < self.year_from:
+            raise ValidationError({"year_to": "Year to cannot be before year from."})
+
+    def save(self, *args, **kwargs):
+        self.make = self.make.strip()
+        self.model = self.model.strip()
+        self.part_number = self.part_number.strip()
+        super().save(*args, **kwargs)
+
+    @property
+    def year_range(self):
+        if self.year_from and self.year_to:
+            return str(self.year_from) if self.year_from == self.year_to \
+                else f"{self.year_from}–{self.year_to}"
+        if self.year_from:
+            return f"{self.year_from} onwards"
+        if self.year_to:
+            return f"up to {self.year_to}"
+        return "year not recorded"
+
+    @classmethod
+    def record_confirmed(cls, *, vehicle=None, make="", model="", year=None,
+                         area="", side="", part_name="", part_number="",
+                         supplier="", price=None, source=None, notes="",
+                         user=None):
+        """Learn from a confirmed part: upsert by make/model/part number.
+
+        Returns the entry, or None when there is no part number to learn.
+        Re-confirming an existing entry increments its count, widens the
+        year range to cover this car, and refreshes supplier/price/notes
+        when new values are given.
+        """
+        part_number = (part_number or "").strip()
+        if not part_number:
+            return None
+        if vehicle is not None:
+            make = make or vehicle.make
+            model = model or vehicle.model
+            year = year or vehicle.year
+        make, model = (make or "").strip(), (model or "").strip()
+        entry = (cls.objects.filter(make__iexact=make, model__iexact=model,
+                                    part_number__iexact=part_number).first())
+        now = timezone.now()
+        if entry is None:
+            return cls.objects.create(
+                make=make, model=model,
+                year_from=year, year_to=year,
+                area=(area or "").strip(), side=side or "",
+                part_name=(part_name or "").strip() or part_number,
+                part_number=part_number, supplier=(supplier or "").strip(),
+                price=price, source=source or cls.Source.MANUAL,
+                notes=(notes or "").strip(), times_confirmed=1,
+                last_confirmed_at=now,
+                last_confirmed_by=user if user and user.is_authenticated else None)
+        entry.times_confirmed = models.F("times_confirmed") + 1
+        if year:
+            entry.year_from = min(entry.year_from, year) if entry.year_from else year
+            entry.year_to = max(entry.year_to, year) if entry.year_to else year
+        if part_name and part_name.strip():
+            entry.part_name = part_name.strip()
+        if area and area.strip() and not entry.area:
+            entry.area = area.strip()
+        if side and not entry.side:
+            entry.side = side
+        if supplier and supplier.strip():
+            entry.supplier = supplier.strip()
+        if price is not None:
+            entry.price = price
+        if source:
+            entry.source = source
+        if notes and notes.strip() and notes.strip() not in entry.notes:
+            entry.notes = (entry.notes + "\n" + notes.strip()).strip()
+        entry.last_confirmed_at = now
+        if user and user.is_authenticated:
+            entry.last_confirmed_by = user
+        entry.save()
+        entry.refresh_from_db()
+        return entry
+
+    @classmethod
+    def suggestions_for(cls, vehicle, area=""):
+        """Entries matching a vehicle's make/model/year (and area if given)."""
+        if vehicle is None or not (vehicle.make or vehicle.model):
+            return cls.objects.none()
+        qs = cls.objects.all()
+        if vehicle.make:
+            qs = qs.filter(make__iexact=vehicle.make.strip())
+        if vehicle.model:
+            qs = qs.filter(models.Q(model__iexact=vehicle.model.strip())
+                           | models.Q(model=""))
+        if vehicle.year:
+            qs = qs.filter(
+                models.Q(year_from__isnull=True) | models.Q(year_from__lte=vehicle.year),
+                models.Q(year_to__isnull=True) | models.Q(year_to__gte=vehicle.year))
+        if area:
+            qs = qs.filter(area__icontains=area.strip())
+        return qs.order_by("-times_confirmed", "-times_used", "part_name")
 
 
 class PaintInfo(models.Model):

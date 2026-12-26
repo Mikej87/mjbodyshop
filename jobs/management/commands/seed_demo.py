@@ -3,7 +3,9 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from jobs.models import Customer, PaintInfo, PopNote, RepairJob, Technician, Vehicle
+from jobs.models import (
+    Customer, PaintInfo, PartsDatabaseEntry, PopNote, RepairJob, Technician, Vehicle,
+)
 
 
 class Command(BaseCommand):
@@ -53,4 +55,14 @@ class Command(BaseCommand):
                 title="Welcome to MJBodyshop (demo data)",
                 defaults={"body": "Fictional demo jobs only. Log in as your superuser to add real jobs.",
                           "created_by_name": "Demo"})
+        # Clearly-labelled demo parts-database entries (fictional numbers).
+        for make, model, area, name, number in [
+            ("Ford", "Focus", "Front bumper", "Demo bumper bracket", "DEMO-FOCUS-001"),
+            ("Volkswagen", "Golf", "Front door", "Demo door handle", "DEMO-GOLF-001"),
+        ]:
+            PartsDatabaseEntry.objects.get_or_create(
+                make=make, model=model, part_number=number,
+                defaults={"area": area, "part_name": name,
+                          "source": PartsDatabaseEntry.Source.DEMO,
+                          "notes": "Fictional demo entry — not a real OEM part number."})
         self.stdout.write(self.style.SUCCESS(f"Demo data ready ({created} new jobs). No user/password created."))

@@ -1,0 +1,16 @@
+{% extends "jobs/base.html" %}
+{% block title %}{{ title }} · MJBodyshop{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if entry %}
+<p class="muted">Confirmed {{ entry.times_confirmed }}× · used {{ entry.times_used }}×
+{% if entry.last_confirmed_at %}· last confirmed {{ entry.last_confirmed_at|date:"d M Y" }}{% endif %}</p>
+{% else %}
+<p class="note">Only add part numbers you have actually confirmed — from a supplier
+invoice, the part itself or a public catalogue. This database is our own
+knowledge; do not copy licensed catalogue data into it.</p>
+{% endif %}
+<form method="post" class="panel">{% csrf_token %}{{ form.as_p }}
+<button type="submit">Save</button>
+<a class="button secondary" href="{% url 'jobs:parts_database' %}">Cancel</a></form>
+{% endblock %}

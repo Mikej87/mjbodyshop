@@ -2,7 +2,8 @@ from django.contrib import admin
 
 from .models import (
     CataloguePart, Customer, DamageAssessment, JobPhoto, PaintInfo, PopNote,
-    PartsOrder, PartsOrderLine, PredictedPart, RepairJob, SignOff, Technician, Vehicle,
+    PartsDatabaseEntry, PartsOrder, PartsOrderLine, PredictedPart, RepairJob,
+    SignOff, Technician, Vehicle,
 )
 
 
@@ -102,3 +103,13 @@ class PopNoteAdmin(admin.ModelAdmin):
     list_display = ["title", "department", "job", "created_by_name", "created_at"]
     list_filter = ["department"]
     filter_horizontal = ["seen_by"]
+
+
+@admin.register(PartsDatabaseEntry)
+class PartsDatabaseEntryAdmin(admin.ModelAdmin):
+    list_display = ["part_name", "part_number", "make", "model", "year_from",
+                    "year_to", "area", "times_confirmed", "times_used", "source"]
+    list_filter = ["make", "source", "side"]
+    search_fields = ["part_name", "part_number", "make", "model", "area", "supplier"]
+    readonly_fields = ["times_confirmed", "times_used", "last_confirmed_at",
+                       "created_at", "updated_at"]

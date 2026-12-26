@@ -1,0 +1,19 @@
+{% extends "jobs/base.html" %}
+{% block title %}Delete part · MJBodyshop{% endblock %}
+{% block content %}
+<h1>Delete this part from our database?</h1>
+<section class="panel">
+  <p><strong>{{ entry.part_name }}</strong> · {{ entry.part_number }}<br>
+  {{ entry.make }} {{ entry.model }} · {{ entry.year_range }}
+  {% if entry.area %}· {{ entry.area }}{% endif %}<br>
+  <span class="badge">Confirmed {{ entry.times_confirmed }}×</span>
+  <span class="badge">{{ entry.get_source_display }}</span></p>
+  <p class="warn">⚠️ This knowledge will be gone for the next similar car.
+  Only delete it if the part number is wrong. If it is nearly right,
+  <a href="{% url 'jobs:parts_database_edit' entry.pk %}">edit it instead</a>.</p>
+  <form method="post">{% csrf_token %}
+    <button type="submit">Yes, delete it</button>
+    <a class="button secondary" href="{% url 'jobs:parts_database' %}">Keep it</a>
+  </form>
+</section>
+{% endblock %}
