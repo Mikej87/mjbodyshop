@@ -13,6 +13,7 @@
   <div class="stat"><strong>{{ open_count }}</strong>Open jobs</div>
   <div class="stat"><strong>{{ due_today_jobs|length }}</strong>Due today</div>
   <div class="stat"><strong>{{ overdue_jobs|length }}</strong>Overdue</div>
+  <div class="stat"><strong>{{ whistle_jobs|length }}</strong>🟡 Whistles / over time</div>
 </section>
 
 {% if overdue_jobs %}
@@ -42,6 +43,7 @@
           </div>
         {% endif %}
         <span class="badge">{{ job.get_priority_display }} priority</span>{% if job.photo_count %} <span class="badge">📷 {{ job.photo_count }}</span>{% endif %}
+        {% include "jobs/whistle_controls.html" %}
       </div>
     {% empty %}
       <p class="muted">No jobs here.</p>

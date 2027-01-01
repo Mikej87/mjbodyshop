@@ -576,3 +576,112 @@ class ScanViewTests(TestCase):
         self.client.force_login(self.user)
         self.client.post(reverse("jobs:scan"), {"code": "Colour code: FWHA"})
         self.assertFalse(_PaintInfo.objects.filter(colour_code="FWHA").exists())
+
+
+class WhistleTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("sam", password="test-pass-12345",
+                                             first_name="Sam")
+        self.other = User.objects.create_user("priya", password="test-pass-12345",
+                                              first_name="Priya")
+        self.customer = Customer.objects.create(name="Alex Example")
+        self.vehicle = Vehicle.objects.create(
+            customer=self.customer, registration="AB12CDE",
+            make="Ford", model="Focus")
+        self.job = RepairJob.objects.create(
+            customer=self.customer, vehicle=self.vehicle,
+            status=RepairJob.Status.PAINT)
+
+    def test_stage_default_designated_minutes(self):
+        self.assertEqual(self.job.designated_minutes, 90)  # paint default
+        self.assertEqual(self.job.effective_designated_minutes, 90)
+        self.assertEqual(self.job.stage_time_state, "ok")
+
+    def test_whistle_raise_pop_note_and_badge_then_ack(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("jobs:whistle_raise", kwargs={"pk": self.job.pk}),
+            {"reason": "paint_problem"})
+        self.assertRedirects(response, self.job.get_absolute_url())
+        self.job.refresh_from_db()
+        self.assertTrue(self.job.whistle_active)
+        self.assertEqual(self.job.whistle_by_name, "Sam")
+        note = PopNote.objects.latest("created_at")
+        self.assertIn("WHISTLE", note.title)
+        self.assertIn("AB12CDE", note.title)
+        self.assertIn("Paint problem", note.body)
+        board = self.client.get(reverse("jobs:dashboard"))
+        self.assertContains(board, "WHISTLE — Paint problem")
+        self.assertContains(board, "I'm on it")
+        # Someone else picks it up.
+        self.client.force_login(self.other)
+        self.client.post(reverse("jobs:whistle_ack", kwargs={"pk": self.job.pk}))
+        self.job.refresh_from_db()
+        self.assertFalse(self.job.whistle_active)
+        self.assertEqual(self.job.whistle_ack_by_name, "Priya")
+        self.assertIsNotNone(self.job.whistle_ack_at)
+        self.assertIn("I'm on it", PopNote.objects.latest("created_at").title)
+
+    def test_whistle_invalid_reason_and_login_required(self):
+        response = self.client.post(
+            reverse("jobs:whistle_raise", kwargs={"pk": self.job.pk}),
+            {"reason": "need_hand"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login/", response.url)
+        self.client.force_login(self.user)
+        self.client.post(reverse("jobs:whistle_raise", kwargs={"pk": self.job.pk}),
+                         {"reason": "bogus"})
+        self.job.refresh_from_db()
+        self.assertFalse(self.job.whistle_active)
+        self.assertEqual(PopNote.objects.count(), 0)
+
+    def test_timer_amber_then_over(self):
+        RepairJob.objects.filter(pk=self.job.pk).update(
+            stage_started_at=timezone.now() - timedelta(minutes=80))
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.stage_time_state, "amber")  # 80/90 >= 80%
+        RepairJob.objects.filter(pk=self.job.pk).update(
+            stage_started_at=timezone.now() - timedelta(minutes=125))
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.stage_time_state, "over")
+        self.assertEqual(self.job.over_by_minutes, 35)
+        self.assertIn("35 min over", self.job.stage_timer_label)
+
+    def test_auto_whistle_fires_once_on_board(self):
+        RepairJob.objects.filter(pk=self.job.pk).update(
+            stage_started_at=timezone.now() - timedelta(minutes=125))
+        self.client.force_login(self.user)
+        board = self.client.get(reverse("jobs:dashboard"))
+        self.assertContains(board, "35 min over")
+        notes = PopNote.objects.filter(title__contains="mins over")
+        self.assertEqual(notes.count(), 1)
+        self.assertIn("AB12CDE is 35 mins over its Paint time", notes.get().title)
+        # Refreshing never duplicates the auto-whistle.
+        self.client.get(reverse("jobs:dashboard"))
+        self.client.get(reverse("jobs:list"))
+        self.client.get(reverse("jobs:detail", kwargs={"pk": self.job.pk}))
+        self.assertEqual(PopNote.objects.filter(title__contains="mins over").count(), 1)
+
+    def test_stage_change_resets_timer_and_default(self):
+        RepairJob.objects.filter(pk=self.job.pk).update(
+            stage_started_at=timezone.now() - timedelta(minutes=125),
+            overrun_whistled_at=timezone.now())
+        self.job.refresh_from_db()
+        self.job.status = RepairJob.Status.QUALITY_CHECK
+        self.job.save()
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.designated_minutes, 60)  # QC default
+        self.assertIsNone(self.job.overrun_whistled_at)
+        self.assertLess(self.job.stage_elapsed_minutes, 2)
+        self.assertEqual(self.job.stage_time_state, "ok")
+
+    def test_custom_designated_minutes_and_timer_off(self):
+        self.job.designated_minutes = 30
+        self.job.status = RepairJob.Status.QUALITY_CHECK
+        self.job.save()  # custom time typed in same edit is kept
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.designated_minutes, 30)
+        self.job.designated_minutes = 0
+        self.job.save()
+        self.assertIsNone(self.job.effective_designated_minutes)
+        self.assertEqual(self.job.stage_time_state, "none")

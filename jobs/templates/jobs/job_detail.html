@@ -24,6 +24,15 @@
     <tr><th>Insurer / Claim</th><td>{{ job.insurer|default:"—" }} / {{ job.claim_reference|default:"—" }}</td></tr>
     <tr><th>Damage</th><td>{{ job.damage_description|linebreaksbr|default:"—" }}</td></tr>
     <tr><th>Notes</th><td>{{ job.notes|linebreaksbr|default:"—" }}</td></tr>
+    <tr><th>🟡 Whistle / stage time</th><td>
+      {% include "jobs/whistle_controls.html" %}
+      <span class="muted">Designated time for {{ job.get_status_display }}:
+      {% if job.effective_designated_minutes %}{{ job.effective_designated_minutes }} mins
+      (change it in Edit job; 0 turns the timer off){% else %}timer off{% endif %}.
+      Stage started {{ job.stage_started_at|date:"d M Y H:i" }}.
+      Whistles pop up in-app for staff — there are no phone push notifications,
+      so the board/pop notes need to be open to see them straight away.</span>
+    </td></tr>
   </table>
 </section>
 

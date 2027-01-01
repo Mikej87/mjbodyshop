@@ -110,6 +110,27 @@ class RepairJob(models.Model):
         Status.READY,
     ]
 
+    class WhistleReason(models.TextChoices):
+        NEED_HAND = "need_hand", "Need a hand"
+        STUCK = "stuck", "Stuck"
+        WAITING_PARTS = "waiting_parts", "Waiting on parts"
+        PAINT_PROBLEM = "paint_problem", "Paint problem"
+        OVER_TIME = "over_time", "Over time"
+
+    # Sensible designated (allowed) minutes per stage. Editable per job;
+    # moving stage resets the timer and, unless a custom time was typed in
+    # the same edit, applies the new stage's default.
+    STAGE_DESIGNATED_MINUTES = {
+        Status.BOOKED_IN: 60,
+        Status.AWAITING_APPROVAL: 240,
+        Status.AWAITING_PARTS: 480,
+        Status.IN_REPAIR: 240,
+        Status.PAINT: 90,
+        Status.QUALITY_CHECK: 60,
+        Status.READY: 120,
+        Status.COLLECTED: None,
+    }
+
     customer = models.ForeignKey(
         Customer, on_delete=models.PROTECT, related_name="repair_jobs"
     )
@@ -135,6 +156,31 @@ class RepairJob(models.Model):
     claim_reference = models.CharField(max_length=80, blank=True)
     damage_description = models.TextField(blank=True)
     notes = models.TextField(blank=True)
+    # Whistle + designated stage time. The whistle is a one-tap "I need
+    # help" flag on the job; it stays pulsing until someone taps
+    # "I'm on it". The stage timer runs from stage_started_at against
+    # designated_minutes; going over auto-whistles once per overrun.
+    designated_minutes = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Designated (allowed) minutes for the current stage. "
+                  "Blank uses the stage default; 0 turns the timer off.")
+    stage_started_at = models.DateTimeField(default=timezone.now)
+    whistle_reason = models.CharField(
+        max_length=24, choices=WhistleReason.choices, blank=True)
+    whistle_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="whistles_raised")
+    whistle_by_name = models.CharField(max_length=120, blank=True)
+    whistle_at = models.DateTimeField(null=True, blank=True)
+    whistle_ack_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="whistles_acknowledged")
+    whistle_ack_by_name = models.CharField(max_length=120, blank=True)
+    whistle_ack_at = models.DateTimeField(null=True, blank=True)
+    overrun_whistled_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When the automatic over-time whistle fired for the "
+                  "current stage run (stops duplicate auto-whistles).")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -164,6 +210,140 @@ class RepairJob(models.Model):
         return bool(
             self.is_open and self.due_date == timezone.localdate()
         )
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if self.pk:
+            old = RepairJob.objects.filter(pk=self.pk).only(
+                "status", "designated_minutes").first()
+            if old is not None:
+                if old.status != self.status:
+                    # New stage: restart the designated-time timer and
+                    # clear any overrun whistle. Apply the new stage's
+                    # default unless a custom time was typed in this edit.
+                    self.stage_started_at = timezone.now()
+                    self.overrun_whistled_at = None
+                    if self.designated_minutes == old.designated_minutes:
+                        self.designated_minutes = \
+                            self.STAGE_DESIGNATED_MINUTES.get(self.status)
+                    if update_fields is not None:
+                        kwargs["update_fields"] = list(
+                            dict.fromkeys([*update_fields, "stage_started_at",
+                                           "overrun_whistled_at",
+                                           "designated_minutes"]))
+                elif old.designated_minutes != self.designated_minutes:
+                    # A changed allowance is a fresh run: allow a new
+                    # auto-whistle if it goes over the new time.
+                    self.overrun_whistled_at = None
+                    if update_fields is not None and \
+                            "overrun_whistled_at" not in update_fields:
+                        kwargs["update_fields"] = [
+                            *update_fields, "overrun_whistled_at"]
+        else:
+            if self.designated_minutes is None:
+                self.designated_minutes = \
+                    self.STAGE_DESIGNATED_MINUTES.get(self.status)
+            if not self.stage_started_at:
+                self.stage_started_at = timezone.now()
+        super().save(*args, **kwargs)
+
+    # --- Whistle / designated stage time ---------------------------------
+    @property
+    def whistle_active(self):
+        return bool(self.whistle_reason and not self.whistle_ack_at)
+
+    @property
+    def effective_designated_minutes(self):
+        """Designated minutes in force; None means no timer for this stage."""
+        if not self.is_open:
+            return None
+        if self.designated_minutes is not None:
+            return self.designated_minutes or None
+        return self.STAGE_DESIGNATED_MINUTES.get(self.status)
+
+    @property
+    def stage_elapsed_minutes(self):
+        if not self.stage_started_at:
+            return 0
+        return max(0, int((timezone.now() - self.stage_started_at)
+                          .total_seconds() // 60))
+
+    @property
+    def stage_time_state(self):
+        """ok (green) / amber (>=80%) / over (red) / none (no timer)."""
+        designated = self.effective_designated_minutes
+        if not designated:
+            return "none"
+        elapsed = self.stage_elapsed_minutes
+        if elapsed > designated:
+            return "over"
+        if elapsed >= designated * 0.8:
+            return "amber"
+        return "ok"
+
+    @property
+    def is_over_designated_time(self):
+        return self.stage_time_state == "over"
+
+    @property
+    def over_by_minutes(self):
+        designated = self.effective_designated_minutes
+        if not designated:
+            return 0
+        return max(0, self.stage_elapsed_minutes - designated)
+
+    @property
+    def stage_timer_label(self):
+        designated = self.effective_designated_minutes
+        if not designated:
+            return ""
+        elapsed = self.stage_elapsed_minutes
+        if elapsed > designated:
+            return (f"{elapsed} min in stage · {elapsed - designated} min "
+                    f"over the {designated} min designated time")
+        return (f"{elapsed} of {designated} min in stage · "
+                f"{designated - elapsed} min left")
+
+    def raise_whistle(self, user, reason):
+        now = timezone.now()
+        self.whistle_reason = reason
+        self.whistle_by = user if user and user.is_authenticated else None
+        self.whistle_by_name = (
+            user.get_full_name() or user.username
+            if user and user.is_authenticated else "")
+        self.whistle_at = now
+        self.whistle_ack_by = None
+        self.whistle_ack_by_name = ""
+        self.whistle_ack_at = None
+        self.save(update_fields=[
+            "whistle_reason", "whistle_by", "whistle_by_name", "whistle_at",
+            "whistle_ack_by", "whistle_ack_by_name", "whistle_ack_at",
+            "updated_at"])
+
+    def acknowledge_whistle(self, user):
+        self.whistle_ack_by = user if user and user.is_authenticated else None
+        self.whistle_ack_by_name = (
+            user.get_full_name() or user.username
+            if user and user.is_authenticated else "")
+        self.whistle_ack_at = timezone.now()
+        self.save(update_fields=[
+            "whistle_ack_by", "whistle_ack_by_name", "whistle_ack_at",
+            "updated_at"])
+
+    def claim_overrun_whistle(self):
+        """Atomically claim the one auto-whistle for this overrun.
+
+        Returns True only for the caller that wins, so refreshing the
+        board never sends duplicate over-time pop notes.
+        """
+        if not self.is_over_designated_time or self.overrun_whistled_at:
+            return False
+        claimed = RepairJob.objects.filter(
+            pk=self.pk, overrun_whistled_at__isnull=True).update(
+            overrun_whistled_at=timezone.now())
+        if claimed:
+            self.overrun_whistled_at = timezone.now()
+        return bool(claimed)
 
 
 DEPARTMENTS = [

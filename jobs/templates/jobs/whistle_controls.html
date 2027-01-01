@@ -1,0 +1,30 @@
+{% comment %}Whistle button + designated stage timer for one job.{% endcomment %}
+<div class="whistle-box">
+  {% if job.whistle_active %}
+    <p><span class="whistle-badge" role="alert">🟡 WHISTLE — {{ job.get_whistle_reason_display }}</span><br>
+    <span class="muted">{{ job.whistle_by_name|default:"Staff" }} · {{ job.whistle_at|date:"d M H:i" }}</span></p>
+    <form method="post" action="{% url 'jobs:whistle_ack' job.pk %}">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+      <button type="submit" class="whistle-ack">✅ I'm on it</button>
+    </form>
+  {% elif job.whistle_reason and job.whistle_ack_at %}
+    <p class="muted">✅ Whistle ({{ job.get_whistle_reason_display }}) picked up by
+      {{ job.whistle_ack_by_name|default:"staff" }} · {{ job.whistle_ack_at|date:"d M H:i" }}</p>
+  {% endif %}
+  {% if job.effective_designated_minutes %}
+    <p><span class="timer timer-{{ job.stage_time_state }}">
+      {% if job.is_over_designated_time %}⏰{% else %}⏱{% endif %} {{ job.stage_timer_label }}
+    </span></p>
+  {% endif %}
+  <details class="whistle-picker">
+    <summary class="whistle-btn">🟡 Whistle — I need help</summary>
+    <form method="post" action="{% url 'jobs:whistle_raise' job.pk %}" class="whistle-reasons">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+      <button type="submit" name="reason" value="need_hand">🙋 Need a hand</button>
+      <button type="submit" name="reason" value="stuck">🧱 Stuck</button>
+      <button type="submit" name="reason" value="waiting_parts">📦 Waiting on parts</button>
+      <button type="submit" name="reason" value="paint_problem">🎨 Paint problem</button>
+      <button type="submit" name="reason" value="over_time">⏰ Over time</button>
+    </form>
+  </details>
+</div>

@@ -30,7 +30,7 @@ class RepairJobForm(forms.ModelForm):
         model = RepairJob
         fields = ["customer", "vehicle", "technician", "status", "priority",
                   "booked_in_date", "due_date", "insurer", "claim_reference",
-                  "damage_description", "notes"]
+                  "damage_description", "notes", "designated_minutes"]
         widgets = {
             "booked_in_date": forms.DateInput(attrs={"type": "date"}),
             "due_date": forms.DateInput(attrs={"type": "date"}),

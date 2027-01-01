@@ -42,6 +42,10 @@ class Command(BaseCommand):
                     "booked_in_date": today - timedelta(days=3),
                     "due_date": today + timedelta(days=due_offset),
                     "damage_description": "Fictional demo damage description.",
+                    # Demo paint job is already over its 90-min designated
+                    # time, so the whistle/timer shows on first open.
+                    "stage_started_at": timezone.now() - timedelta(
+                        minutes=125 if status == RepairJob.Status.PAINT else 20),
                 },
             )
             created += int(was_created)

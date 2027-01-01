@@ -86,6 +86,23 @@ the phone-friendly versions are the in-chat preview and `body-shop-app.html`.
 - **Pop notes** — new jobs, stage moves, parts orders/arrivals, paint
   updates, photos and sign-offs pop up for staff, with unread badge and
   seen-by tracking. Anyone can post a note to everyone or one department.
+- **Whistle + designated stage time** 🟡 — every job card (board, list and
+  job page) has a yellow **Whistle — I need help** button. One tap on a
+  reason (Need a hand / Stuck / Waiting on parts / Paint problem / Over
+  time) pops a note to everyone with who, registration, stage and time,
+  and the job shows a pulsing whistle badge until someone taps
+  **"I'm on it"** (who acknowledged, and when, is recorded and popped
+  back). Each stage also has a **designated (allowed) time** — defaults:
+  booked in 60 mins, awaiting approval 4 hrs, awaiting parts 8 hrs, in
+  repair 4 hrs, paint 90 mins, quality check 60 mins, ready to collect
+  2 hrs — editable per job in Edit job (0 turns the timer off). The card
+  timer runs green, amber from 80% of the allowance, then red when over;
+  going over **auto-whistles once** ("⏰ WHISTLE — REG is X mins over its
+  Paint time") with no duplicates on refresh. Moving stage restarts the
+  timer with the new stage's default (a custom time typed in the same
+  edit is kept). Honest limit: whistles are in-app pop notes only — no
+  phone push notifications — and the over-time check runs when staff open
+  the board, job list or a job, so a closed app whistles on next open.
 - **Django admin** for every record, with search, filters and inlines.
 
 ## Run it on your computer

@@ -46,6 +46,23 @@
     .msg { background:#dcfce7; border-radius:.6rem; padding:.7rem 1rem; }
     .warn { background:#fee2e2; border-radius:.6rem; padding:.7rem 1rem; }
     .note { background:#fef9c3; border-radius:.6rem; padding:.7rem 1rem; }
+    .whistle-box { margin:.6rem 0; display:grid; gap:.45rem; justify-items:start; }
+    .whistle-box p { margin:0; }
+    .whistle-badge { display:inline-block; background:#facc15; color:#713f12; font-weight:800;
+      border:2px solid #a16207; border-radius:999px; padding:.3rem .8rem; animation:whistle-pulse 1.1s ease-in-out infinite; }
+    @keyframes whistle-pulse { 0%,100% { transform:scale(1); box-shadow:0 0 0 0 rgba(250,204,21,.65); }
+      50% { transform:scale(1.06); box-shadow:0 0 0 9px rgba(250,204,21,0); } }
+    @media (prefers-reduced-motion: reduce) { .whistle-badge { animation:none; } }
+    .timer { display:inline-block; border-radius:999px; padding:.22rem .65rem; font-weight:700; font-size:.88rem; }
+    .timer-ok { background:#dcfce7; color:#166534; }
+    .timer-amber { background:#fef3c7; color:#92400e; }
+    .timer-over { background:#fee2e2; color:#991b1b; border:2px solid #b42318; }
+    .whistle-btn { display:inline-block; cursor:pointer; background:#facc15; color:#713f12; font-weight:800;
+      border:2px solid #a16207; border-radius:.55rem; padding:.55rem .9rem; list-style:none; }
+    .whistle-btn::-webkit-details-marker { display:none; }
+    .whistle-reasons { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.5rem; }
+    .whistle-reasons button { background:white; color:var(--ink); border:1px solid var(--line); }
+    .whistle-ack { background:#15803d; }
   </style>
 </head>
 <body>

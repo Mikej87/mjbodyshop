@@ -46,6 +46,80 @@ def notify(user, title, body="", job=None, department="all"):
     return note
 
 
+def check_overrun_whistles(user=None):
+    """Auto-whistle jobs that have gone over their designated stage time.
+
+    Runs when staff open the board/list/detail (pop notes are in-app only,
+    there are no push notifications). claim_overrun_whistle() guarantees
+    one pop note per overrun, however often pages are refreshed.
+    """
+    fired = []
+    candidates = job_queryset().filter(
+        status__in=RepairJob.OPEN_STATUSES, overrun_whistled_at__isnull=True)
+    for job in candidates:
+        if job.claim_overrun_whistle():
+            notify(
+                user,
+                f"⏰ WHISTLE — {job.vehicle.registration} is "
+                f"{job.over_by_minutes} mins over its "
+                f"{job.get_status_display()} time",
+                f"{job.vehicle.registration} ({job.customer.name}) has been "
+                f"in {job.get_status_display()} for "
+                f"{job.stage_elapsed_minutes} mins; designated time is "
+                f"{job.effective_designated_minutes} mins"
+                + (f". Technician: {job.technician.name}."
+                   if job.technician else "."),
+                job=job, department="manager")
+            fired.append(job)
+    return fired
+
+
+def _safe_next(request, job):
+    nxt = request.POST.get("next", "")
+    return nxt if nxt.startswith("/") and not nxt.startswith("//") \
+        else job.get_absolute_url()
+
+
+@login_required
+@require_POST
+def whistle_raise(request, pk):
+    """One-tap whistle: I need help on this job."""
+    job = get_object_or_404(job_queryset(), pk=pk)
+    reason = request.POST.get("reason", "")
+    if reason not in RepairJob.WhistleReason.values:
+        messages.error(request, "Pick a whistle reason.")
+        return redirect(_safe_next(request, job))
+    job.raise_whistle(request.user, reason)
+    who = request.user.get_full_name() or request.user.username
+    notify(request.user,
+           f"🟡 WHISTLE — {who} needs help on {job.vehicle.registration}",
+           f"{job.get_whistle_reason_display()} · {job.get_status_display()} "
+           f"· {job.customer.name} · "
+           f"{timezone.localtime(job.whistle_at):%H:%M}. "
+           f"Tap “I'm on it” on the job when you pick this up.",
+           job=job, department="all")
+    messages.success(request, "Whistle blown — pop note sent to everyone.")
+    return redirect(_safe_next(request, job))
+
+
+@login_required
+@require_POST
+def whistle_ack(request, pk):
+    """“I'm on it”: acknowledge and clear the pulsing whistle badge."""
+    job = get_object_or_404(job_queryset(), pk=pk)
+    if job.whistle_active:
+        reason = job.get_whistle_reason_display()
+        job.acknowledge_whistle(request.user)
+        who = request.user.get_full_name() or request.user.username
+        notify(request.user,
+               f"✅ I'm on it — {job.vehicle.registration}",
+               f"{who} picked up the whistle ({reason}) raised by "
+               f"{job.whistle_by_name or 'staff'}.",
+               job=job, department="all")
+        messages.success(request, "Whistle acknowledged — you're on it.")
+    return redirect(_safe_next(request, job))
+
+
 def create_parts_order(user, job, lines, source):
     """lines: dicts with part_name and optional number/qty/price/status/diagram_ref/notes."""
     order = PartsOrder.objects.create(job=job, source=source, created_by=user)
@@ -68,6 +142,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        check_overrun_whistles(self.request.user)
         today = timezone.localdate()
         jobs = job_queryset().annotate(photo_count=Count("photos", distinct=True))
         counts = {r["status"]: r["total"] for r in jobs.values("status").annotate(total=Count("id"))}
@@ -79,6 +154,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         context["overdue_jobs"] = jobs.filter(status__in=RepairJob.OPEN_STATUSES, due_date__lt=today)
         context["due_today_jobs"] = jobs.filter(status__in=RepairJob.OPEN_STATUSES, due_date=today)
         context["open_count"] = jobs.filter(status__in=RepairJob.OPEN_STATUSES).count()
+        context["whistle_jobs"] = [
+            j for j in jobs.filter(status__in=RepairJob.OPEN_STATUSES)
+            if j.whistle_active or j.is_over_designated_time]
         return context
 
 
@@ -89,6 +167,7 @@ class JobListView(LoginRequiredMixin, ListView):
     paginate_by = 50
 
     def get_queryset(self):
+        check_overrun_whistles(self.request.user)
         qs = job_queryset()
         status, query = self.request.GET.get("status", ""), self.request.GET.get("q", "").strip()
         if status in RepairJob.Status.values:
@@ -142,7 +221,9 @@ class JobDetailView(LoginRequiredMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         c = super().get_context_data(**kwargs)
+        check_overrun_whistles(self.request.user)
         job = self.object
+        job.refresh_from_db()
         paint, _ = PaintInfo.objects.get_or_create(
             job=job, defaults={"colour_code": job.vehicle.colour_code,
                                "colour_name": job.vehicle.colour})

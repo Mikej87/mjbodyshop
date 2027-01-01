@@ -45,8 +45,12 @@ class TechnicianAdmin(admin.ModelAdmin):
 
 @admin.register(RepairJob)
 class RepairJobAdmin(admin.ModelAdmin):
-    list_display = ["id", "vehicle", "customer", "status", "priority", "technician", "due_date"]
-    list_filter = ["status", "priority", "technician"]
+    list_display = ["id", "vehicle", "customer", "status", "priority", "technician",
+                    "due_date", "designated_minutes", "whistle_reason", "whistle_at"]
+    list_filter = ["status", "priority", "technician", "whistle_reason"]
+    readonly_fields = ["stage_started_at", "whistle_by", "whistle_by_name",
+                       "whistle_at", "whistle_ack_by", "whistle_ack_by_name",
+                       "whistle_ack_at", "overrun_whistled_at"]
     search_fields = ["vehicle__registration", "vehicle__vin", "customer__name", "claim_reference", "insurer"]
     date_hierarchy = "due_date"
     inlines = [JobPhotoInline]
