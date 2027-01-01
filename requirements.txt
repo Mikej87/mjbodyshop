@@ -1,3 +1,8 @@
 Django>=5.2,<5.3
 Pillow>=10,<12
 segno>=1.6,<2
+gunicorn>=22,<24
+whitenoise>=6.6,<7
+dj-database-url>=2.2,<4
+psycopg[binary]>=3.2,<4
+django-storages[s3]>=1.14,<2
